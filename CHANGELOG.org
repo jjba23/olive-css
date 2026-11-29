@@ -13,7 +13,10 @@ feature reference.
 
 Work that lands after =v2.0.7= is recorded here until it is tagged.
 
-Nothing yet.
+** Changed
+
+- The README's badges wear ggg 2.3.0: every finish draws a subtler rim, and the
+  collection's own badges take the crystal glass.
 
 * v2.0.7 - 2026-11-26
 
