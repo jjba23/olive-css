@@ -11,7 +11,11 @@ feature reference.
 
 * Unreleased
 
-Work that lands after =v2.0.7= is recorded here until it is tagged.
+Work that lands after =v2.0.8= is recorded here until it is tagged.
+
+Nothing yet.
+
+* v2.0.8 - 2026-11-29
 
 ** Changed
 
