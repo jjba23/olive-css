@@ -437,3 +437,9 @@ repository's git tags and commit history record them (for example
 --------
 
 [[file:README.org][Back to the README]]
+* 2.0.12 (2026-11-30)
+
+** Changed
+
+- The release logic is one ritual, the same in every project: `maak release' writes the copies, the notes, the commit, the tag, the push and the release on the forge.
+
