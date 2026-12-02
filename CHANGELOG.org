@@ -15,6 +15,12 @@ Work that lands after =v2.0.10= is recorded here until it is tagged.
 
 Nothing yet.
 
+* v2.0.14 (2026-12-02)
+
+** Changed
+
+- Every asset ~dokgen~ writes is copied beside the chapter, so a published API reference no longer 404s on ~dokgen-index.json~ and ~dokgen-mermaid.js~.
+
 * v2.0.13 (2026-12-02)
 
 ** Changed
