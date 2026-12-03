@@ -13,7 +13,15 @@ feature reference.
 
 Work that lands after =v2.3.0= is recorded here until it is tagged.
 
-Nothing yet.
+** Changed
+
+- *The pipeline diagram reads in both modes, and in one row.*  The diagram in
+  the README is drawn from a single source whose palette is the Mermaid init
+  directive: the light colours are its theme, and the dark ones are the same
+  rules again under =prefers-color-scheme: dark=, so without scripting the one
+  SVG suits a light and a dark reader.  The wording moved out of the labels and
+  onto their own lines, the shapes now say what a box is - a step, a file, a
+  site - and the drawing sits in one row so the pipeline is read left to right.
 
 * v2.3.0 - 2026-12-03
 

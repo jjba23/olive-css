@@ -1,3 +1,14 @@
+%%{init: {"theme": "base",
+  "fontFamily": "Recursive, arial, sans-serif",
+  "flowchart": {"nodeSpacing": 28, "rankSpacing": 38, "padding": 10, "wrappingWidth": 320},
+  "themeVariables": {
+    "primaryColor": "#f5f8ec",
+    "primaryBorderColor": "#7b8f4e",
+    "primaryTextColor": "#2b3320",
+    "lineColor": "#8c9c63",
+    "fontSize": "14px"
+  },
+  "themeCSS": ".node rect{rx:8}.arrowheadPath{fill:#7b8f4e}@media (prefers-color-scheme:dark){.node rect,.node circle,.node ellipse,.node polygon,.node path{fill:#1d2417!important;stroke:#8ba86a!important}.label text,span,.cluster-label text{fill:#e7eedb!important;color:#e7eedb!important}.flowchart-link,.edgePaths .path{stroke:#8ba86a!important}.arrowheadPath,.marker{fill:#8ba86a!important;stroke:#8ba86a!important}[data-look=neo].node rect,[data-look=neo].node path,[data-look=neo].node .outer-path{filter:drop-shadow(1px 2px 2px rgba(0,0,0,.55))!important}}"}}%%
 flowchart LR
 %% olive-css --- from a build spec to the stylesheet a site serves
 %% SPDX-License-Identifier: MIT
@@ -5,9 +16,14 @@ flowchart LR
 %% Rendered to stylesheet-pipeline.svg by `maak diagrams'.  The same diagram sits
 %% in the `;;; Commentary:' block of src/olive-css/builds.scm, which is where the
 %% API documentation picks it up.
-  decl["(olive-css decl ...): one module per CSS area"] --> spec["a build spec: name, file, palette, thunk"]
-  spec --> css["build-css: the CSS lines of one build"]
-  css --> shipped["resources/css/NAME.min.css"]
-  shipped --> prune["tree-shake: keep the classes a site uses"]
-  site["a site's built HTML"] --> prune
-  prune --> pruned["the site's app.min.css"]
+%% One row, because the pipeline is a pipeline.  The init directive above is the
+%% palette: the light values are Mermaid's own, and the dark ones are the same
+%% rules again inside a `prefers-color-scheme: dark' query, so one SVG reads in
+%% either mode -- a browser's theme setting reaches an `<img>', while GitHub's
+%% toggle does not, so there the system preference decides.
+  decl["(olive-css decl ...)<br/>one module per CSS area"] --> spec["build spec<br/>name, file, palette, thunk"]
+  spec --> css["build-css<br/>the CSS lines of one build"]
+  css --> shipped[("resources/css/<br/>NAME.min.css")]
+  shipped --> prune["tree-shake<br/>keep the classes a site uses"]
+  site(["a site's built HTML"]) --> prune
+  prune --> pruned[("the site's app.min.css")]

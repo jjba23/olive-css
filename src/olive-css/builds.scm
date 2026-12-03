@@ -11,14 +11,31 @@
 ;;; and change its palette and feature set; the CLI builds every entry here so
 ;;; `maak build' regenerates all of them in one call.
 ;;;
+;;; A diagram is one row and one palette: the init directive carries the light
+;;; colours Mermaid is given and the dark ones the same rules take again under
+;;; `prefers-color-scheme: dark', so one drawing reads on either background.
+;;; Its source is resources/diagrams/stylesheet-pipeline.mmd, and `maak
+;;; diagrams' renders it to the SVG the README shows.
+;;;
 ;;; ```mermaid
+;;; %%{init: {"theme": "base",
+;;;   "fontFamily": "Recursive, arial, sans-serif",
+;;;   "flowchart": {"nodeSpacing": 28, "rankSpacing": 38, "padding": 10, "wrappingWidth": 320},
+;;;   "themeVariables": {
+;;;     "primaryColor": "#f5f8ec",
+;;;     "primaryBorderColor": "#7b8f4e",
+;;;     "primaryTextColor": "#2b3320",
+;;;     "lineColor": "#8c9c63",
+;;;     "fontSize": "14px"
+;;;   },
+;;;   "themeCSS": ".node rect{rx:8}.arrowheadPath{fill:#7b8f4e}@media (prefers-color-scheme:dark){.node rect,.node circle,.node ellipse,.node polygon,.node path{fill:#1d2417!important;stroke:#8ba86a!important}.label text,span,.cluster-label text{fill:#e7eedb!important;color:#e7eedb!important}.flowchart-link,.edgePaths .path{stroke:#8ba86a!important}.arrowheadPath,.marker{fill:#8ba86a!important;stroke:#8ba86a!important}[data-look=neo].node rect,[data-look=neo].node path,[data-look=neo].node .outer-path{filter:drop-shadow(1px 2px 2px rgba(0,0,0,.55))!important}}"}}%%
 ;;; flowchart LR
-;;;   decl["(olive-css decl ...): one module per CSS area"] --> spec["a build spec: name, file, palette, thunk"]
-;;;   spec --> css["build-css: the CSS lines of one build"]
-;;;   css --> shipped["resources/css/NAME.min.css"]
-;;;   shipped --> prune["tree-shake: keep the classes a site uses"]
-;;;   site["a site's built HTML"] --> prune
-;;;   prune --> pruned["the site's app.min.css"]
+;;;   decl["(olive-css decl ...)<br/>one module per CSS area"] --> spec["build spec<br/>name, file, palette, thunk"]
+;;;   spec --> css["build-css<br/>the CSS lines of one build"]
+;;;   css --> shipped[("resources/css/<br/>NAME.min.css")]
+;;;   shipped --> prune["tree-shake<br/>keep the classes a site uses"]
+;;;   site(["a site's built HTML"]) --> prune
+;;;   prune --> pruned[("the site's app.min.css")]
 ;;; ```
 ;;;
 ;;; Code:

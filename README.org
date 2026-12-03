@@ -87,13 +87,15 @@ emit the CSS lines of one area each, a build spec names the file it is written
 to and the palette and feature set it uses, and the tree-shaker keeps only the
 classes your pages actually use:
 
-#+attr_html: :width 760 :alt Olive CSS: declaration modules feed a build spec, whose CSS lines are written to resources/css, and the tree-shaker keeps the classes a site's built HTML uses
+#+attr_html: :alt Olive CSS: declaration modules feed a build spec, whose CSS lines are written to resources/css, and the tree-shaker keeps the classes a site's built HTML uses
 [[file:resources/diagrams/stylesheet-pipeline.svg]]
 
 The diagram is generated from
 [[file:resources/diagrams/stylesheet-pipeline.mmd][resources/diagrams/stylesheet-pipeline.mmd]]
-by ~maak diagrams~.  The same diagram sits in the ~;;; Commentary:~ block of
-~(olive-css builds)~, so it also reaches the API reference.
+by ~maak diagrams~.  It is drawn light and dark from one source, so it reads on
+whichever background you keep your editor in.  The same diagram sits in the
+~;;; Commentary:~ block of ~(olive-css builds)~, so it also reaches the API
+reference.
 
 [[file:docs/getting-started.org][Getting started]] has the four install routes, a first page and the
 troubleshooting list.  Every command is in [[file:docs/cli.org][the CLI reference]].
