@@ -52,19 +52,24 @@
   (string-append (string backslash) suffix))
 
 (define (remove-tree path)
-  "Best-effort recursive removal of PATH, files and directories alike."
-  (when (file-exists? path)
-    (if (eq? 'directory
-             (stat:type (stat path)))
-        (begin
-          (for-each (lambda (entry)
-                      (remove-tree (string-append path "/" entry)))
-                    (scandir path
-                             (lambda (name)
-                               (not (member name
-                                            '("." ".."))))))
-          (rmdir path))
-        (delete-file path))))
+  "Best-effort recursive removal of PATH, files and directories alike.  The
+suites run concurrently, so a name another suite has already removed is not an
+error."
+  (catch #t
+    (lambda ()
+      (when (file-exists? path)
+        (if (eq? 'directory
+                 (stat:type (stat path)))
+            (begin
+              (for-each (lambda (entry)
+                          (remove-tree (string-append path "/" entry)))
+                        (scandir path
+                                 (lambda (name)
+                                   (not (member name
+                                                '("." ".."))))))
+              (rmdir path))
+            (delete-file path))))
+    (lambda (key . args) #f)))
 
 (define (ensure-dir path)
   "Create PATH and its parents when they do not exist yet."
@@ -214,7 +219,28 @@ the rules nested in media queries and the dark-mode scope are visited too."
                                    "(p (@ (class \"text-onyx-500\")))"))
   ;; A JSX attribute, which the html mode reads as well as `class'.
   (write-text-file! (string-append scan-site "/component.jsx")
-                    "<div className=\"bg-mantis-900\">jsx</div>"))
+                    "<div className=\"bg-mantis-900\">jsx</div>")
+  ;; A JSX expression, which only the jsx mode reads.
+  (write-text-file! (string-append scan-site "/views/slot.tsx")
+                    (string-append "<span className={on ? \"bg-terra-500\" :"
+                                   " clsx(\"text-wine-500\", on && \"p-2\")}>"
+                                   "</span>\n"))
+  ;; A Vue template: the class is an object of keys.
+  (write-text-file! (string-append scan-site "/views/App.vue")
+                    (string-append "<template>\n<div :class=\"{ 'text-iris-500':"
+                                   " on }\">vue</div>\n</template>\n"))
+  ;; A Svelte component: the class is a directive.
+  (write-text-file! (string-append scan-site "/views/Button.svelte")
+                    "<button class:bg-melon-500={on}>svelte</button>\n")
+    ;; Hiccup data, as Clojure and ClojureScript write it.
+    (write-text-file! (string-append scan-site "/views/view.clj")
+                      (string-append "[:div.flex {:class [:bg-sienna-500]}]"
+                                     "\n"))
+    ;; A script that toggles classes, and an Angular template with a binding.
+    (write-text-file! (string-append scan-site "/app.js")
+                      (string-append "el.classList.add(\"bg-naples-yellow-500\");\n"))
+      (write-text-file! (string-append scan-site "/views/binding.html")
+                        "<div [class.bg-bistre-500]=\"ok\"></div>\n"))
 
 (define (classes-used-under path)
   "The classes a scan of PATH finds with the default options."
@@ -249,6 +275,45 @@ the rules nested in media queries and the dark-mode scope are visited too."
 (define scan-used-jsx
   (parameterize ((artifact-path scan-site)
                  (scanned-file-types '(".jsx")))
+    (scan-used-classes scan-site)))
+
+;; The language modes carry their own suffixes, so naming the mode is enough: a
+;; JSX or Svelte project reads its own files without also setting
+;; `scanned-file-types'.
+(define scan-used-jsx-mode
+  (parameterize ((artifact-path scan-site)
+                 (scan-mode 'jsx))
+    (scan-used-classes scan-site)))
+
+(define scan-used-vue-mode
+  (parameterize ((artifact-path scan-site)
+                 (scan-mode 'vue))
+    (scan-used-classes scan-site)))
+
+(define scan-used-svelte-mode
+  (parameterize ((artifact-path scan-site)
+                 (scan-mode 'svelte))
+    (scan-used-classes scan-site)))
+
+(define scan-used-hiccup-mode
+  (parameterize ((artifact-path scan-site)
+                 (scan-mode 'hiccup))
+    (scan-used-classes scan-site)))
+
+(define scan-used-mixed-modes
+  (parameterize ((artifact-path scan-site)
+                 (scan-mode '(html jsx)))
+    (scan-used-classes scan-site)))
+
+;; The second batch of languages: a script, an Angular binding, Astro and Elm.
+(define scan-used-js-mode
+  (parameterize ((artifact-path scan-site)
+                 (scan-mode 'js))
+    (scan-used-classes scan-site)))
+
+(define scan-used-angular-mode
+  (parameterize ((artifact-path scan-site)
+                 (scan-mode 'angular))
     (scan-used-classes scan-site)))
 
 (define scan-used-manifest
@@ -608,6 +673,182 @@ the rules nested in media queries and the dark-mode scope are visited too."
                                        (escape-class-name "@sm:flex"))
                             #:name "the escaped @ survives the scan and prune"))))
 
+(define (scanned extractor text)
+  "The class names EXTRACTOR finds in TEXT, sorted so a claim about the set does
+not depend on the order the extractor walks it."
+  (delete-duplicates (sort (extractor text) string<?)))
+
+(define language-suite
+  (suite "scanning languages"
+         (test "a script that manipulates classes is read"
+               (assert-equal #:expect '("bg-x-500" "p-4")
+                             #:got
+                             (scanned js-classes
+                                      (string-append "el.classList.add("
+                                                     "\"bg-x-500\", \"p-4\")"))
+                             #:name "classList.add")
+               (assert-equal #:expect (list "gap-2" (escape-class-name "md:flex"))
+                             #:got
+                             (scanned js-classes
+                                      (string-append "el.className ="
+                                                     " \"md:flex gap-2\""))
+                             #:name "a whole className, variant included")
+               (assert-equal #:expect '("m-2")
+                             #:got
+                             (scanned js-classes
+                                      (string-append "el.setAttribute("
+                                                     "\"class\", \"m-2\")"))
+                             #:name "setAttribute"))
+         (test "an Angular binding is read"
+               (assert-equal #:expect '("active")
+                             #:got (scanned angular-classes
+                                            "<div [class.active]=\"ok\">")
+                             #:name "a per-class binding")
+               (assert-equal #:expect '("active" "text-onyx-500")
+                             #:got
+                             (scanned angular-classes
+                                      (string-append "<div [ngClass]=\"{" "'text-onyx-500':"
+                                                     " ok, active: emphatic}\">"))
+                             #:name "ngClass, quoted and bare keys")
+               (assert-equal #:expect '("m-2" "p-4")
+                             #:got
+                             (scanned angular-classes
+                                      (string-append "<div [class]=\"'p-4"
+                                                     " m-2'\">"))
+                             #:name "a bound string"))
+         (test "an Astro class:list is read"
+               (assert-equal #:expect '("m-2" "p-4")
+                             #:got
+                             (scanned astro-classes
+                                      (string-append "<div class:list={[\"p-4\","
+                                                     " ok && \"m-2\"]}>"))
+                             #:name "an array of strings")
+               (assert-equal #:expect '("flex" "gap-2")
+                             #:got (scanned astro-classes
+                                            "<div class=\"flex gap-2\">")
+                             #:name "the ordinary attribute"))
+         (test "Elm's class and classList are read"
+               (assert-equal #:expect '("flex")
+                             #:got (scanned elm-classes
+                                            "Html.Attributes.class \"flex\"")
+                             #:name "a class function")
+               (assert-equal #:expect '("m-2" "p-4")
+                             #:got
+                             (scanned elm-classes
+                                      (string-append "classList [ ( \"p-4\","
+                                                     " True ), ( \"m-2\", x ) ]"))
+                             #:name "a classList of tuples"))
+         (test "a template engine contributes its literal classes"
+               (assert-equal #:expect '("p-4")
+                             #:got
+                             (scanned templates-classes
+                                      (string-append "<div class=\"p-4"
+                                                     " {{ $active ? 'm-2' : '' }}\">"))
+                             #:name "the literal class, not the plumbing"))
+         (test "JSX reads an attribute, an expression and a helper call"
+               (assert-equal #:expect '("bg-x-500" "bg-y-500")
+                             #:got (scanned jsx-classes
+                                            (string-append "<div className={on ?"
+                                                           " \"bg-x-500\" :"
+                                                           " \"bg-y-500\"}>"))
+                             #:name "both branches of a ternary")
+               (assert-equal #:expect '("m-2" "m-4" "p-4")
+                             #:got (scanned jsx-classes
+                                            (string-append "<div className={`p-4"
+                                                           " ${on ? 'm-2' : 'm-4'}`}>"))
+                             #:name "the static text and both expressions")
+               (assert-equal #:expect '("bg-x-500" "flex" "p-4")
+                             #:got (scanned jsx-classes
+                                            (string-append "clsx(\"flex p-4\", on"
+                                                           " && \"bg-x-500\")"))
+                             #:name "a clsx call"))
+         (test "Vue reads a bound class object and array"
+               (assert-equal #:expect '("active" "text-onyx-500")
+                             #:got (scanned vue-classes
+                                            (string-append "<div :class=\"{ active:"
+                                                           " on, 'text-onyx-500': off }\">"))
+                             #:name "a quoted key and a bare one")
+               (assert-equal #:expect '("m-2" "p-4")
+                             #:got (scanned vue-classes
+                                            "<div v-bind:class=\"['p-4', 'm-2']\">")
+                             #:name "v-bind and an array of strings")
+               (assert-equal #:expect '("m-2" "p-4")
+                             #:got (scanned vue-classes
+                                            "<div :class=\"'p-4 m-2'\">")
+                             #:name "one string holding two classes"))
+         (test "Svelte reads a class directive beside an attribute"
+               (assert-equal #:expect '("m-2" "p-4")
+                             #:got (scanned svelte-classes
+                                            (string-append "<div class:p-4={on}"
+                                                           " class=\"m-2\">"))
+                             #:name "the directive name and the attribute"))
+         (test "hiccup reads a class map, a keyword vector and the tag shorthand"
+               (assert-equal #:expect '("flex" "p-4")
+                             #:got (scanned hiccup-classes
+                                            "{:class \"p-4 flex\"}")
+                             #:name "a string value")
+               (assert-equal #:expect (list (escape-class-name "md:flex") "p-4")
+                             #:got (scanned hiccup-classes
+                                            "{:class [:md:flex :p-4]}")
+                             #:name "a keyword vector, variants included")
+               (assert-equal #:expect '("flex" "p-4")
+                             #:got (scanned hiccup-classes
+                                            "[:div.flex.p-4 {:id \"x\"}]")
+                             #:name "the .class shorthand on the tag"))
+         (test "a language mode carries its own file suffixes"
+               (assert-true (contains? scan-used-js-mode
+                                       "bg-naples-yellow-500")
+                            #:name "the js mode reads the script")
+               (assert-true (contains? scan-used-angular-mode
+                                       "bg-bistre-500")
+                            #:name "the angular mode reads the binding")
+               (assert-false (contains? scan-used-angular-mode
+                                        "bg-naples-yellow-500")
+                             #:name "a template is not a script")
+               (assert-true (contains? scan-used-jsx-mode "bg-terra-500")
+                            #:name "the jsx mode reads the .tsx expression")
+               (assert-true (contains? scan-used-vue-mode
+                                       "text-iris-500")
+                            #:name "the vue mode reads the .vue template")
+               (assert-true (contains? scan-used-svelte-mode
+                                       "bg-melon-500")
+                            #:name "the svelte mode reads the .svelte directive")
+               (assert-true (contains? scan-used-hiccup-mode
+                                       "bg-sienna-500")
+                            #:name "the hiccup mode reads the .clj data")
+               (assert-false (contains? scan-used-jsx-mode "text-iris-500")
+                             #:name "a mode does not read another's files"))
+         (test "several modes scan the same tree at once"
+               (assert-true (contains? scan-used-mixed-modes
+                                       "bg-jeans-blue-500")
+                            #:name "the HTML page")
+               (assert-true (contains? scan-used-mixed-modes
+                                       "bg-terra-500")
+                            #:name "the JSX expression")
+               (assert-false (contains? scan-used-mixed-modes
+                                        "text-iris-500")
+                            #:name "a language left out of the list")
+               (assert-equal #:expect (list ".html" ".htm" ".jsx" ".tsx" ".js"
+                                            ".ts")
+                             #:got (parameterize ((scanned-file-types #f)
+                                                  (scan-mode '(html jsx)))
+                                     (scan-suffixes))
+                             #:name "the suffixes are the union of the modes'")
+               (assert-equal #:expect '(".txt")
+                             #:got (parameterize ((scanned-file-types '(".txt"))
+                                                  (scan-mode '(html jsx)))
+                                     (scan-suffixes))
+                             #:name "the parameter still decides when it is set"))
+         (test "an unknown mode is an error that names the modes"
+               (assert-true (if (catch 'misc-error
+                                  (lambda ()
+                                    (parameterize ((scan-mode 'nonsense))
+                                      (scan-suffixes)) #f)
+                                  (lambda (key . args) #t))
+                                #t #f)
+                            #:name "an unknown mode is reported, not ignored"))))
+
 (define (spec)
   (veritas-run escaping-suite scanning-suite pruning-suite end-to-end-suite
-               no-leakage-suite scanning-modes-suite multi-class-suite))
+               no-leakage-suite scanning-modes-suite language-suite
+               multi-class-suite))

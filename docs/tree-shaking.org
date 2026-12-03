@@ -45,10 +45,11 @@ The pruner lives in ~(olive-css tree-shaking)~.  It imports only
 ~(olive-css license)~ for the header, so pruning does not load the generator or
 the =decl= modules.
 
-1. It scans the directory recursively for the files ~scanned-file-types~ names,
-   reads the class names ~scan-mode~ understands, escapes them the way CSS
-   escapes them (=hover:bg-x= becomes =hover\:bg-x=, =@sm:flex= becomes
-   =\@sm\:flex=) and de-duplicates them.
+1. It scans the directory recursively for the files the modes in ~scan-mode~
+   bring with them, reads the class names those modes understand, escapes them
+   the way CSS escapes them (=hover:bg-x= becomes =hover\:bg-x=, =@sm:flex=
+   becomes =\@sm\:flex=, =md:group-hover:flex= becomes =md\:group-hover\:flex=)
+   and de-duplicates them.
 2. It parses the stylesheet into nested blocks instead of matching lines, so it
    understands rules inside =@media=, =@supports=, =@container=, =@layer= and
    the dark-mode =:where= scope, and drops a grouping block that becomes empty.
@@ -74,28 +75,167 @@ of the rule - so a page that uses =group= somewhere does not drag every
 :CUSTOM_ID: modes
 :END:
 
-~scan-mode~ decides what each file is read for.  Three modes exist:
+~scan-mode~ names the languages a scan understands, and each mode brings the
+file suffixes its sources carry:
 
-| Mode       | Reads                                                     |
-|------------+-----------------------------------------------------------|
-| =html=     | =class="..."= and =className="..."= attributes             |
-| =sxml=     | the same, plus SXML =(@ (class "..."))= attributes         |
-| =manifest= | no file at all: ~preserved-classes~ is the whole input      |
+| Mode       | Reads                                                                  | Suffixes                                 |
+|------------+------------------------------------------------------------------------+------------------------------------------|
+| =html=     | =class="..."= and =className="..."=                                    | =.html=, =.htm=                          |
+| =sxml=     | the same, plus SXML =(@ (class "..."))=                                | + =.scm=, =.sxml=                        |
+| =jsx=      | the same, plus =className={...}=, template literals and =clsx()= calls  | =.jsx=, =.tsx=, =.js=, =.ts=             |
+| =js=       | =classList=, a =className= assignment and =setAttribute("class")=       | =.js=, =.mjs=, =.cjs=, =.ts=             |
+| =vue=      | the same, plus =:class= / =v-bind:class= objects, arrays and strings    | =.vue=, =.html=                          |
+| =angular=  | the same, plus =[class.name]=, =[class]= and =[ngClass]= bindings      | =.html=, =.ts=                           |
+| =svelte=   | the same, plus =class:name= directives                                 | =.svelte=, =.html=                       |
+| =astro=    | the same, plus a =class:list= expression                               | =.astro=, =.html=                        |
+| =hiccup=   | ={:class "..."}=, ={:class [:a :b]}= and =[:div.a.b]=                  | =.clj=, =.cljs=, =.cljc=, =.edn=, =.scm= |
+| =elm=      | =Html.Attributes.class "..."= and a =classList= of tuples              | =.elm=                                   |
+| =templates= | the literal classes of a server-side template                         | =.php=, =.erb=, =.jinja=, =.twig=, =.hbs=, ... |
+| =manifest= | no file at all: ~preserved-classes~ is the whole input                  | -                                        |
 
-The default is =html= with ~scanned-file-types~ set to =(".html" ".htm")~.
-=manifest= is for an application whose classes are computed at run time; it
-pairs with =--keep= on the command line.
+The default is =html=.  ~scanned-file-types~ overrides the suffixes when a build
+directory mixes languages or uses unusual ones; while it is ~#f~ (the default)
+the modes decide.
 
-#+begin_src shell
-# An Artanis or Guix application: the templates are SXML.
-olive-css tree-shake --directory _site --mode sxml \
-                     --stylesheet resources/css/olive.min.css \
-                     --output app.min.css
+~scan-mode~ also takes a *list*, which is what a project with templates and a
+script island needs:
+
+#+begin_src scheme
+(parameterize ((artifact-path "_site")
+               (scan-mode '(html jsx)))
+  (tree-shake))
 #+end_src
 
-For SXML, point ~scanned-file-types~ at the template suffixes as well
-(=(".html" ".scm")=) or pass them from Scheme; the mode says *what* to read,
-the suffixes say *which files*.
+Each language reader is a regular expression over a file's text, not a parser,
+and it errs towards keeping: a name kept by mistake costs a few bytes, a name
+missed breaks the page.
+
+** Plain HTML
+
+Nothing to configure.  =class= and =className= in every =.html= and =.htm= file
+under the directory are read, so a static site generator's output works as it
+stands.
+
+#+begin_src shell
+olive-css tree-shake --directory _site --output app.min.css
+#+end_src
+
+** Artanis and other SXML templates
+
+Artanis renders SXML, so the class is a list: =(div (@ (class "p-4 md:p-8")))=.
+The =sxml= mode reads that form as well as the HTML one, and its suffixes
+include ~.scm~, so pointing it at the views works:
+
+#+begin_src scheme
+(parameterize ((artifact-path "app/views")
+               (scan-mode 'sxml))
+  (tree-shake))
+#+end_src
+
+A Guile view that computes its class -
+=(class ,(string-append "text-" colour))=- cannot be scanned; name what it can
+render in ~preserved-classes~ or keep the family with a pattern, as *Applications
+with dynamic class names* describes.
+
+** JSX and TSX
+
+=className={...}= is an expression, so the mode reads the string literals inside
+it: both branches of ={on ? "bg-x-500" : "bg-y-500"}=, the static words and the
+interpolated expressions of a template literal, and the strings of a helper call
+(=clsx=, =classnames=, =cn=, =cx=, =twMerge=, =cva=, =tv=).
+
+#+begin_src jsx
+<div className={`p-4 ${open ? "bg-onyx-900" : "bg-floral-white-100"}`} />
+<button className={clsx("flex gap-2", busy && "opacity-50")} />
+#+end_src
+
+A class assembled outside these forms - a stylesheet registry, an array built at
+run time - is not in the file, so either name it or keep it by pattern.
+
+** Vue
+
+A bound =:class= (or =v-bind:class=) holds an object, an array or a string.  The
+mode reads the strings and the bare keys of an object, so all three of these
+resolve:
+
+#+begin_src html
+<div :class="{ 'text-onyx-500': active, 'font-bold': emphatic }" />
+<div :class="['p-4', 'md:p-8']" />
+<div :class="'p-4 m-2'" />
+#+end_src
+
+A computed name (=:class="themeClass"=) is a property, not a class; only
+~preserved-classes~ or a pattern can keep it.
+
+** Svelte
+
+=class:name= adds a class when its condition holds, so the directive's name is a
+class name.  The mode reads the directives and the ordinary =class= attribute.
+
+#+begin_src html
+<button class="btn p-2" class:bg-mantis-500={saved}>Save</button>
+#+end_src
+
+** Hiccup (Clojure, ClojureScript, Babashka)
+
+Hiccup writes the class in three shapes, and the mode reads all of them:
+
+#+begin_src clojure
+[:div.flex.p-4
+ {:class "gap-2 md:gap-4"}
+ [:span {:class [:text-onyx-500 :font-bold]} "hi"]]
+#+end_src
+
+** A script that toggles classes
+
+A page rarely changes its classes in markup alone, so the =js= mode reads what a
+script does: the arguments of =classList.add=, =remove=, =toggle= and =replace=,
+the value assigned to =className=, and =setAttribute("class", ...)=.
+
+#+begin_src javascript
+menu.classList.toggle("max-h-0");
+panel.className = "grid gap-2 md:gap-4";
+#+end_src
+
+** Angular
+
+A component template is HTML, so =class= is read; a binding is read too, so
+=[class.active]= adds =active= and the expression of =[class]= or =[ngClass]=
+contributes its strings and its bare keys.  The mode also reads =.ts=, where an
+Angular component keeps its inline template.
+
+#+begin_src html
+<div class="card" [class.active]="selected" [ngClass]="{ 'text-onyx-500': done }"></div>
+#+end_src
+
+** Astro
+
+=class:list= takes an array, an object or a string, and the mode reads the
+strings in it beside the ordinary =class= attribute.
+
+#+begin_src html
+<div class:list={["p-4", ready && "m-2"]} />
+#+end_src
+
+** Elm
+
+Elm writes markup as function calls, so the mode reads =Html.Attributes.class=
+with its string and the tuples of a =classList=.
+
+#+begin_src elm
+div [ class "flex", classList [ ( "m-2", ready ), ( "m-4", later ) ] ] []
+#+end_src
+
+** Server-side templates
+
+The =templates= mode reads the markup of a PHP, ERB, Jinja, Twig, Handlebars or
+Liquid template: the literal classes are the ones a scan can see, and the
+plumbing (={{ ... }}=, =<?= ... ?>=, ={% ... %}=) is dropped rather than kept as
+a class.  A name the template computes needs ~preserved-classes~ or a pattern.
+
+#+begin_src html
+<div class="p-4 {{ $active ? 'm-2' : '' }}">...</div>
+#+end_src
 
 * Applications with dynamic class names
 :PROPERTIES:
@@ -175,9 +315,14 @@ instead of editing code:
 result without parsing console output.  The lower-level entry points are
 exported as well: ~scan-used-classes~, ~tree-shake-css~, ~parse-css-blocks~,
 ~serialize-css-blocks~, ~escape-class-name~, ~unescape-class-name~,
-~html-classes~ and ~sxml-classes~.  ~tree-shake-css~ takes ~#:patterns~ for a
-one-off prune with patterns; ~tree-shake~ also takes ~#:stylesheet~,
-~#:directory~ and ~#:target~.
+~class-tokens~, and one reader per language: ~html-classes~, ~sxml-classes~,
+~jsx-classes~, ~js-classes~, ~vue-classes~, ~angular-classes~,
+~svelte-classes~, ~astro-classes~, ~hiccup-classes~, ~elm-classes~ and
+~templates-classes~.
+~scan-mode-names~ and ~scan-suffixes~ report the vocabulary and the files a
+mode set reads.  ~tree-shake-css~ takes ~#:patterns~ for a one-off prune with
+patterns; ~tree-shake~ also takes ~#:stylesheet~, ~#:directory~ and
+~#:target~.
 
 * Every option
 :PROPERTIES:
@@ -189,9 +334,9 @@ one-off prune with patterns; ~tree-shake~ also takes ~#:stylesheet~,
 | ~artifact-path~        | ~"public"~                      | directory of built files to scan (searched recursively) |
 | ~base-stylesheet-path~ | ~"resources/css/olive.min.css"~ | compiled stylesheet to prune                           |
 | ~output-css-target~    | ~"olive.min.css"~               | output file name, resolved inside ~artifact-path~       |
-| ~scanned-file-types~   | ~(".html" ".htm")~              | file suffixes considered when scanning                 |
+| ~scanned-file-types~   | ~#f~, i.e. the modes' suffixes  | file suffixes considered when scanning                 |
 | ~skipped-directories~  | ~(".git")~                      | directories never descended into                       |
-| ~scan-mode~            | ~'html~                         | =html=, =sxml= or =manifest=                           |
+| ~scan-mode~            | ~'html~                         | =html=, =sxml=, =jsx=, =js=, =vue=, =angular=, =svelte=, =astro=, =hiccup=, =elm=, =templates=, =manifest=, or a list of them |
 | ~preserved-classes~    | ~'()~                           | classes kept as written, found or not                  |
 | ~preserved-patterns~   | ~'()~                           | regular expressions; a matching class name is kept     |
 
@@ -203,11 +348,12 @@ one-off prune with patterns; ~tree-shake~ also takes ~#:stylesheet~,
 A [[https://codeberg.org/jjba23/veritas][Veritas]] suite for the pruner lives at
 ~test/veritas/unit/tree-shaking.scm~ and runs with ~maak test~.  It covers
 class-name escaping (including the =@= of a container variant), HTML scanning
-and its options, the three modes, de-duplication, the pruning rules, selectors
-that name more than one class, minification, the ~license-header~ parameter, a
-parameterized end-to-end prune, and a no-leakage invariant: the stylesheet
-pruned for ~public/sample.html~ references exactly the classes that fixture
-uses, none leaked and none missing.  The suite builds its fixtures under =/tmp=
+and its options, every language reader, lists of modes and the suffixes they
+bring, de-duplication, the pruning rules, selectors that name more than one
+class, minification, the ~license-header~ parameter, a parameterized end-to-end
+prune, and a no-leakage invariant: the stylesheet pruned for
+~public/sample.html~ references exactly the classes that fixture uses, none
+leaked and none missing.  The suite builds its fixtures under =/tmp=
 and removes them when it finishes.
 
 * Related

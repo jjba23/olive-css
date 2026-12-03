@@ -37,13 +37,26 @@
                                  scanned-file-types
                                  skipped-directories
                                  scan-mode
+                                 scan-modes
+                                 scan-mode-names
+                                 scan-suffixes
                                  preserved-classes
                                  preserved-patterns
                                  escape-class-name
                                  unescape-class-name
+                                 class-names-in-text
                                  extract-classes-from-html
                                  html-classes
                                  sxml-classes
+                                 jsx-classes
+                                 js-classes
+                                 vue-classes
+                                 angular-classes
+                                 svelte-classes
+                                 astro-classes
+                                 hiccup-classes
+                                 elm-classes
+                                 templates-classes
                                  mode-extractors
                                  scan-used-classes
                                  parse-css-blocks
@@ -76,23 +89,39 @@
 (define output-css-target
   (make-parameter "olive.min.css"))
 
-;; The file name suffixes considered when scanning for used classes.
+;; The file name suffixes considered when scanning for used classes, or #f for
+;; the ones the modes in `scan-mode' bring with them.  A JSX project names its
+;; mode and nothing else; a project whose build directory mixes languages, or
+;; whose suffixes are unusual, sets this list instead.
 (define scanned-file-types
-  (make-parameter '(".html" ".htm")))
+  (make-parameter #f))
 
 ;; Directories that are never descended into while scanning.
 (define skipped-directories
   (make-parameter '(".git")))
 
-;; What a scan understands:
+;; What a scan understands.  A mode is one language, and `scan-mode' takes one
+;; name or a list of them, because a project usually mixes two: SXML templates
+;; and a JSX island, an HTML shell and its scripts.
 ;;
-;;   html      `class="..."' and `className="..."' in the scanned files
-;;   sxml      the same plus SXML `(@ (class "..."))' attributes, which is how
-;;             Artanis, Guile's own templates and any SXML generator write them
+;;   html      `class="..."' and `className="..."'
+;;   sxml      the same plus SXML `(@ (class "..."))', which is how Artanis,
+;;             Guile's own templates and any SXML generator write them
+;;   jsx       `class' and `className' bound to an expression or a template
+;;             literal, plus the strings of a `clsx'-style helper call
+;;   js        `classList', a `className' assignment and `setAttribute("class")'
+;;   vue       `class' plus a bound `:class' object, array or string
+;;   angular   the same plus `[class.name]', `[class]' and `[ngClass]'
+;;   svelte    `class' plus the `class:name' directives
+;;   astro     `class' plus a `class:list' expression
+;;   hiccup    `{:class "..."}', `{:class [:a :b]}' and `[:tag.a.b ...]'
+;;   elm       `Html.Attributes.class "..."' and a `classList' of tuples
+;;   templates the literal classes of a server-side template (PHP, ERB, Jinja,
+;;             Twig, Handlebars, Liquid)
 ;;   manifest  no scanning at all: the classes come from `preserved-classes',
 ;;             for an application that builds its class names at run time
 ;;
-;; A dynamic application usually needs one of the last two: a template that
+;; A dynamic application usually needs `manifest' or a pattern: a template that
 ;; computes `text-<colour>-500' cannot be scanned, so the build either names the
 ;; classes it renders or keeps them by pattern.
 (define scan-mode
@@ -149,6 +178,19 @@ becomes \"hover\\:bg-white\" and \"mask-t-from-50%\" becomes
 (define sxml-class-regexp
   (make-regexp "\\(class[[:space:]]+\"([^\"]*)\"" regexp/extended))
 
+;; What a generated class name can be spelled with.  A word carrying anything
+;; else came from template syntax - `{{ x }}', `['p-4',' - rather than from a
+;; class, and keeping it would only inflate the count.
+(define class-name-regexp
+  (make-regexp "^[-[:alnum:]_@:./%]+$" regexp/extended))
+
+(define (class-names-in-text text)
+  "The escaped class names among the words of TEXT."
+  (map escape-class-name
+       (filter (lambda (word)
+                 (regexp-exec class-name-regexp word))
+               (string-tokenize text))))
+
 (define* (extract-with regexp text #:key (group 1))
   "The escaped class names the capturing GROUP of REGEXP matches in TEXT."
   (let loop
@@ -157,27 +199,338 @@ becomes \"hover\\:bg-white\" and \"mask-t-from-50%\" becomes
     (let ((matched (regexp-exec regexp text start)))
       (if matched
           (loop (match:end matched)
-                (append (map escape-class-name
-                             (string-tokenize (match:substring matched group)))
+                (append (class-names-in-text (match:substring matched group))
                         acc))
           acc))))
 
+(define (bound-attribute? text start)
+  "True when the attribute name matched at START is bound, as `:class' and
+`v-bind:class' are."
+  (and (> start 0)
+       (char=? (string-ref text (- start 1)) #\:)))
+
 (define (html-classes text)
-  "The class names a document's class attributes reference."
-  (extract-with class-attribute-regexp text #:group 2))
+  "The class names a document's class attributes reference.
+
+A bound attribute — `:class' or `v-bind:class' — is skipped: its value is an
+expression rather than a list of names, and the language mode that understands
+the expression reads it."
+  (let loop
+    ((start 0)
+     (acc '()))
+    (let ((matched (regexp-exec class-attribute-regexp text start)))
+      (cond
+        ((not matched)
+         acc)
+        ((bound-attribute? text (match:start matched))
+         (loop (match:end matched) acc))
+        (else (loop (match:end matched)
+                    (append (class-names-in-text (match:substring matched 2))
+                            acc)))))))
 
 (define (sxml-classes text)
   "The class names a document references, in HTML or in SXML form."
   (append (html-classes text)
           (extract-with sxml-class-regexp text)))
 
+;;; ---------------------------------------------------------------------------
+;;; Class attributes in the other languages
+;;;
+;;; Each reader below is a regular expression over a file's text rather than a
+;;; parser.  It has to keep what a page uses: a name kept by mistake costs a few
+;;; bytes, a name missed breaks the page, so they err towards keeping.
+;;;
+;;; shortcut: an expression is read as text, so a class named inside a nested
+;;; object literal can be missed; a project that hits that names the class in
+;;; `preserved-classes' or widens with a pattern.
+;;; ---------------------------------------------------------------------------
+
+;; One string literal: double-quoted, single-quoted, or a template literal,
+;; whose group keeps the body so its static text can be read.
+(define string-literal-regexp
+  (make-regexp "\"([^\"]*)\"|'([^']*)'|`([^`]*)`" regexp/extended))
+
+;; `${...}' inside a template literal; its contents are read in turn.
+(define interpolation-regexp
+  (make-regexp "\\$\\{[^}]*\\}" regexp/extended))
+
+(define (regexp-matches regexp text)
+  "Every match of REGEXP in TEXT."
+  (let loop
+    ((start 0)
+     (acc '()))
+    (let ((matched (regexp-exec regexp text start)))
+      (cond
+        ((not matched)
+         (reverse acc))
+        ((= (match:end matched)
+            start)
+         (loop (+ start 1) acc))
+        (else (loop (match:end matched)
+                    (cons matched acc)))))))
+
+(define (interpolation-bodies text)
+  "The contents of every `${...}' in TEXT."
+  (map (lambda (matched)
+         (let ((body (match:substring matched)))
+           (substring body 2 (1- (string-length body)))))
+       (regexp-matches interpolation-regexp text)))
+
+(define (class-words text)
+  "The class names TEXT names through its string literals.  A template literal
+contributes its static words and, in turn, whatever its `${...}' expressions
+name, so `${on ? 'm-2' : 'm-4'}' contributes both classes."
+  (append-map (lambda (matched)
+                (cond
+                  ((match:substring matched 1)
+                   (class-names-in-text (match:substring matched 1)))
+                  ((match:substring matched 2)
+                   (class-names-in-text (match:substring matched 2)))
+                  (else (append (class-names-in-text
+                                 (regexp-substitute/global #f
+                                                           interpolation-regexp
+                                                           (match:substring
+                                                            matched 3)
+                                                           'pre ""
+                                                           'post))
+                                (append-map class-words
+                                            (interpolation-bodies
+                                             (match:substring matched 3)))))))
+              (regexp-matches string-literal-regexp text)))
+
+;; `className={...}' in JSX: the expression is read up to the brace that closes
+;; the attribute, i.e. the last one before the tag ends.
+(define jsx-class-expression-regexp
+  (make-regexp "(className|class)[[:space:]]*=[[:space:]]*\\{[^<>]*\\}"
+               regexp/extended))
+
+;; The helper functions a React project composes class names with.
+(define jsx-helper-regexp
+  (make-regexp "(clsx|classnames|cn|cx|twMerge|cva|tv)[[:space:]]*\\([^)]*\\)"
+               regexp/extended))
+
+(define (jsx-classes text)
+  "The class names a JSX or TSX file references: a `class' or `className'
+attribute, the expression or template literal bound to one, and the strings of
+a `clsx'-style helper call."
+  (append (html-classes text)
+          (append-map (lambda (matched)
+                        (class-words (match:substring matched)))
+                      (regexp-matches jsx-class-expression-regexp text))
+          (append-map (lambda (matched)
+                        (class-words (match:substring matched)))
+                      (regexp-matches jsx-helper-regexp text))))
+
+;; `:class="..."' and `v-bind:class="..."' in a Vue template.
+(define vue-bind-class-regexp
+  (make-regexp "(:class|v-bind:class)[[:space:]]*=[[:space:]]*\"([^\"]*)\""
+               regexp/extended))
+
+;; An object key written bare, as in `{ active: on }'.  The opening brace or a
+;; comma has to precede it: a colon inside a quoted string is not a key.
+(define object-key-regexp
+  (make-regexp "[{,][[:space:]]*([[:alnum:]_-]+)[[:space:]]*:" regexp/extended))
+
+(define (expression-class-names value)
+  "The class names a bound class expression VALUE names: its string literals
+and the bare keys of its objects."
+  (append (class-words value)
+          (map (lambda (key)
+                 (escape-class-name (match:substring key 1)))
+               (regexp-matches object-key-regexp value))))
+
+(define (vue-classes text)
+  "The class names a Vue template references: the `class' attribute, the strings
+and bare keys of a bound `:class' object, and the strings of an array."
+  (append (html-classes text)
+          (append-map (lambda (matched)
+                        (expression-class-names (match:substring matched 2)))
+                      (regexp-matches vue-bind-class-regexp text))))
+
+;; `class:name={condition}' adds `name' when the condition holds.
+(define svelte-directive-regexp
+  (make-regexp "class:([[:alnum:]_-]+)" regexp/extended))
+
+(define (svelte-classes text)
+  "The class names a Svelte component references: the `class' attribute and the
+`class:name' directives."
+  (append (html-classes text)
+          (map (lambda (matched)
+                 (escape-class-name (match:substring matched 1)))
+               (regexp-matches svelte-directive-regexp text))))
+
+;; Hiccup, as Clojure, ClojureScript and Babashka write their markup.
+(define hiccup-class-map-regexp
+  (make-regexp ":class[[:space:]]+\"([^\"]*)\"" regexp/extended))
+
+(define hiccup-class-vector-regexp
+  (make-regexp ":class[[:space:]]+\\[([^]]*)\\]" regexp/extended))
+
+(define hiccup-keyword-regexp
+  (make-regexp ":([[:alnum:]_:/@%-]+)" regexp/extended))
+
+;; `[:div.flex.p-4 {:id "x"}]': the tag carries its classes.
+(define hiccup-tag-regexp
+  (make-regexp "\\[[:space:]]*:?[[:alnum:]_-]+((\\.[[:alnum:]_:/@%-]+)+)"
+               regexp/extended))
+
+(define hiccup-tag-class-regexp
+  (make-regexp "\\.[[:alnum:]_:/@%-]+" regexp/extended))
+
+(define (hiccup-classes text)
+  "The class names hiccup data references: the `:class' string, the keywords of
+a `:class' vector and the `.class' shorthand a tag carries."
+  (append (append-map (lambda (matched)
+                        (class-names-in-text (match:substring matched 1)))
+                      (regexp-matches hiccup-class-map-regexp text))
+          (append-map (lambda (matched)
+                        (map (lambda (keyword)
+                               (escape-class-name (match:substring keyword 1)))
+                             (regexp-matches hiccup-keyword-regexp
+                                             (match:substring matched 1))))
+                      (regexp-matches hiccup-class-vector-regexp text))
+          (append-map (lambda (matched)
+                        (map (lambda (class)
+                               (escape-class-name (substring (match:substring
+                                                              class)
+                                                             1)))
+                             (regexp-matches hiccup-tag-class-regexp
+                                             (match:substring matched 1))))
+                      (regexp-matches hiccup-tag-regexp text))))
+
+;; A script that manipulates classes: `classList.add', `className = ...',
+;; `setAttribute("class", ...)`.  A name it composes from data is not in the
+;; file, so that one needs `preserved-classes' or a pattern.
+(define js-classlist-regexp
+  (make-regexp "classList\\.(add|remove|toggle|replace)[[:space:]]*\\([^)]*\\)"
+               regexp/extended))
+
+(define js-classname-regexp
+  (make-regexp "className[[:space:]]*=[[:space:]]*[^;\n]*" regexp/extended))
+
+(define js-set-attribute-regexp
+  (make-regexp "setAttribute\\([[:space:]]*[\"']class[\"'][[:space:]]*,[[:space:]]*([^)]*)\\)"
+               regexp/extended))
+
+(define (js-classes text)
+  "The class names a script manipulates at run time: the arguments of
+`classList', the strings of a `className' assignment and of
+`setAttribute(\"class\", ...)'."
+  (append (append-map (lambda (matched)
+                        (class-words (match:substring matched)))
+                      (regexp-matches js-classlist-regexp text))
+          (append-map (lambda (matched)
+                        (expression-class-names (match:substring matched)))
+                      (regexp-matches js-classname-regexp text))
+          (append-map (lambda (matched)
+                        (class-words (match:substring matched 1)))
+                      (regexp-matches js-set-attribute-regexp text))))
+
+;; `[class.active]="cond"' adds one class; `[class]' and `[ngClass]' hold an
+;; expression.
+(define angular-class-binding-regexp
+  (make-regexp "\\[class\\.([[:alnum:]_-]+)\\]" regexp/extended))
+
+(define angular-expression-binding-regexp
+  (make-regexp "\\[(class|ngClass)\\]=\"([^\"]*)\"" regexp/extended))
+
+(define (angular-classes text)
+  "The class names an Angular template references: the `class' attribute, the
+`[class.name]' bindings, and the expression of a `[class]' or `[ngClass]'."
+  (append (html-classes text)
+          (map (lambda (matched)
+                 (escape-class-name (match:substring matched 1)))
+               (regexp-matches angular-class-binding-regexp text))
+          (append-map (lambda (matched)
+                        (expression-class-names (match:substring matched 2)))
+                      (regexp-matches angular-expression-binding-regexp
+                                      text))))
+
+;; `class:list={[...]}' in an Astro component.
+(define astro-class-list-regexp
+  (make-regexp "class:list[[:space:]]*=[[:space:]]*\\{[^<>]*\\}"
+               regexp/extended))
+
+(define (astro-classes text)
+  "The class names an Astro component references: the `class' attribute and the
+expression of a `class:list'."
+  (append (html-classes text)
+          (append-map (lambda (matched)
+                        (expression-class-names (match:substring matched)))
+                      (regexp-matches astro-class-list-regexp text))))
+
+;; `Html.Attributes.class "a b"' and `classList [ ( "a", cond ) ]' in Elm.
+(define elm-class-regexp
+  (make-regexp "class[[:space:]]+\"([^\"]*)\"" regexp/extended))
+
+(define elm-class-list-regexp
+  (make-regexp "classList[[:space:]]+\\[([^]]*)\\]" regexp/extended))
+
+(define (elm-classes text)
+  "The class names an Elm view references: the `class' function and the tuples
+of a `classList'."
+  (append (extract-with elm-class-regexp text)
+          (append-map (lambda (matched)
+                        (class-words (match:substring matched 1)))
+                      (regexp-matches elm-class-list-regexp text))))
+
+(define (templates-classes text)
+  "The class names a server-side template references.  The markup around the
+template's plumbing is HTML, so the literal classes are the ones a scan sees; a
+name PHP, ERB, Jinja, Twig, Handlebars or Liquid computes needs
+`preserved-classes' or a pattern."
+  (html-classes text))
+
+;;; ---------------------------------------------------------------------------
+;;; Modes
+;;; ---------------------------------------------------------------------------
+
+;; A mode is a language, the suffixes its sources carry and the extractor that
+;; reads one file of it.  `manifest' reads nothing: the classes come from
+;; `preserved-classes'.
+(define scan-modes
+  `((html (".html" ".htm") ,html-classes)
+    (sxml (".html" ".htm" ".scm" ".sxml") ,sxml-classes)
+    (jsx (".jsx" ".tsx" ".js" ".ts") ,jsx-classes)
+    (js (".js" ".mjs" ".cjs" ".ts") ,js-classes)
+    (vue (".vue" ".html") ,vue-classes)
+    (angular (".html" ".ts") ,angular-classes)
+    (svelte (".svelte" ".html") ,svelte-classes)
+    (astro (".astro" ".html") ,astro-classes)
+    (hiccup (".clj" ".cljs" ".cljc" ".edn" ".scm") ,hiccup-classes)
+    (elm (".elm") ,elm-classes)
+    (templates (".php" ".phtml" ".erb" ".jinja" ".jinja2" ".j2" ".hbs"
+                ".mustache" ".twig" ".liquid" ".html") ,templates-classes)
+    (manifest () #f)))
+
+(define (scan-mode-names)
+  "The names `scan-mode' accepts."
+  (map car scan-modes))
+
+(define (scan-mode-entry name)
+  "The entry of mode NAME, or an error naming every mode there is."
+  (or (assq name scan-modes)
+      (error "unknown scan mode" name (scan-mode-names))))
+
+(define (active-modes)
+  "The modes `scan-mode' names, as a list."
+  (let ((mode (scan-mode)))
+    (if (list? mode) mode
+        (list mode))))
+
 (define (mode-extractors)
-  "The extractors the current `scan-mode' applies to every file it reads."
-  (case (scan-mode)
-    ((html) (list html-classes))
-    ((sxml) (list sxml-classes))
-    ((manifest) '())
-    (else (error "unknown scan mode" (scan-mode)))))
+  "The extractors the modes in `scan-mode' apply to every file they read."
+  (delete-duplicates (filter-map (lambda (mode)
+                                   (caddr (scan-mode-entry mode)))
+                                 (active-modes))))
+
+(define (scan-suffixes)
+  "The file suffixes a scan reads: `scanned-file-types' when it is set, and
+otherwise the ones the modes in `scan-mode' bring with them."
+  (or (scanned-file-types)
+      (delete-duplicates (append-map (lambda (mode)
+                                       (cadr (scan-mode-entry mode)))
+                                     (active-modes)))))
 
 (define (extract-classes-from-html file-path)
   "Return the (escaped) class names referenced by the `class' attributes of the
@@ -187,18 +540,18 @@ HTML file at FILE-PATH."
 
 (define (scan-used-classes base-dir)
   "Recursively traverse BASE-DIR to find every unique CSS class name used in
-the files matching `scanned-file-types'.  Returns a list of escaped class names,
+the files `scan-suffixes' selects.  Returns a list of escaped class names,
 e.g. 'bg-apple-green-100\\/50' or 'hover\\:bg-white'.
 
-`scan-mode' decides what each file is read for; the `manifest' mode reads
-nothing and returns the empty list."
+`scan-mode' decides what each file is read for - one language or several - and
+the `manifest' mode reads nothing and returns the empty list."
   (define (enter? path stat result)
     (not (member (basename path)
                  (skipped-directories))))
   (define (leaf path stat result)
     (if (any (lambda (extension)
                (string-suffix? extension path))
-             (scanned-file-types))
+             (scan-suffixes))
         (let ((text (call-with-input-file path
                       get-string-all)))
           (append (append-map (lambda (extractor)

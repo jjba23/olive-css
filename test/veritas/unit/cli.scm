@@ -42,6 +42,53 @@
 (define semver
   (make-regexp "^[0-9]+\\.[0-9]+\\.[0-9]+$"))
 
+;; A tree to prune, so the default options and a list of modes are exercised
+;; without the multi-megabyte shipped stylesheet.
+(define prune-dir "/tmp/olive-css-veritas-cli")
+
+(define (prepare-prune! site-file site-text)
+  "Write a one-rule stylesheet and SITE-TEXT as SITE-FILE under PRUNE-DIR."
+  (unless (file-exists? prune-dir)
+    (mkdir prune-dir))
+  (call-with-output-file (string-append prune-dir "/base.css")
+    (lambda (port)
+      (display ".bg-x-500{color:red}.bg-y-500{color:blue}.unused{color:green}"
+               port)))
+  (call-with-output-file (string-append prune-dir "/" site-file)
+    (lambda (port)
+      (display site-text port))))
+
+(define (prune! arguments)
+  "The status and standard output of a tree-shake run with ARGUMENTS."
+  (prepare-prune! "index.html" "<div class=\"bg-x-500\">html</div>")
+  (let ((status 0)
+        (said ""))
+    (set! said (output-of (lambda ()
+                            (set! status (run-cli (append (list "tree-shake"
+                                                               "--directory"
+                                                               prune-dir
+                                                               "--stylesheet"
+                                                               (string-append
+                                                                prune-dir
+                                                                "/base.css"))
+                                                         arguments))))))
+    (cons status said)))
+
+(define default-prune
+  (prune! '("--output" "app.css")))
+
+(define mixed-prune
+  (prune! '("--output" "mixed.css"
+            "--mode"
+            "html,jsx")))
+
+(define (pruned-path name)
+  (string-append prune-dir "/" name))
+
+(define (read-text-file path)
+  (call-with-input-file path
+    get-string-all))
+
 (define version-suite
   (suite "version"
          (test "reports a semantic version"
@@ -157,6 +204,41 @@
                                   #:name "the rejected mode is named")
                  (assert-contains #:expect said #:got "manifest"
                                   #:name "the modes it knows are named")))
+         (test "a comma-separated mode list is read"
+               (let ((status 0)
+                     (said ""))
+                 (set! said (error-of (lambda ()
+                                        (set! status
+                                              (run-cli '("tree-shake"
+                                                         "--mode"
+                                                         "html,nope"))))))
+                 (assert-equal #:expect 1 #:got status
+                               #:name "one unknown name refuses the run")
+                 (assert-contains #:expect said
+                                  #:got "unknown scan mode: nope"
+                                  #:name "the rejection names only the unknown one")))
+         (test "the default mode prunes the site it is given"
+               ;; Passed as separate cases on purpose: a Veritas test keeps only
+               ;; the assertions that are direct arguments.
+               (assert-equal #:expect 0 #:got (car default-prune)
+                             #:name "the run succeeds")
+               (assert-contains #:expect (cdr default-prune)
+                                #:got "Tree-shaking (html mode): 1 classes kept"
+                                #:name "the one mode in use is reported")
+               (assert-true (file-exists? (pruned-path "app.css"))
+                            #:name "the pruned stylesheet is written")
+               (assert-true (contains? (read-text-file (pruned-path "app.css"))
+                                       ".bg-x-500{")
+                            #:name "the class the page uses survives")
+               (assert-false (contains? (read-text-file (pruned-path "app.css"))
+                                        ".unused{")
+                             #:name "a class no page uses is dropped"))
+         (test "a list of modes is reported and read"
+               (assert-equal #:expect 0 #:got (car mixed-prune)
+                             #:name "the run succeeds")
+               (assert-contains #:expect (cdr mixed-prune)
+                                #:got "Tree-shaking (html,jsx mode)"
+                                #:name "every mode of the list is reported"))
          (test "--help wins over a command"
                (assert-equal #:expect 0
                              #:got (run-cli '("generate" "--help"))

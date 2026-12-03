@@ -75,7 +75,7 @@ olive-css: wrote resources/css/lucidplan.olive.min.css (lucidplan)
 
 #+begin_example
 olive-css tree-shake [--directory DIR] [--stylesheet FILE] [--output FILE]
-                     [--mode html|sxml|manifest]
+                     [--mode MODES]
                      [--keep CLASSES] [--keep-pattern REGEXPS]
 #+end_example
 
@@ -85,9 +85,11 @@ olive-css tree-shake [--directory DIR] [--stylesheet FILE] [--output FILE]
   =resources/css/olive.min.css=.
 - =--output FILE= (=-o=) :: the output name, resolved inside =--directory=.
   Default =olive.min.css=.
-- =--mode MODE= (=-m=) :: what each file is read for.  =html= reads class
-  attributes (the default), =sxml= also reads SXML =(class "...")= attributes,
-  and =manifest= reads no file at all.
+- =--mode MODES= (=-m=) :: what each file is read for: =html= (the default),
+  =sxml= for Artanis and other SXML templates, =jsx=, =js=, =vue=, =angular=,
+  =svelte=, =astro=, =hiccup= for Clojure data, =elm=, =templates= for the
+  server-side template engines, or =manifest= to read no file at all.  A
+  comma-separated list (=html,jsx=) reads every language named.
 - =--keep CLASSES= (=-k=) :: comma-separated classes to keep as written, for
   the names an application builds at run time.
 - =--keep-pattern REGEXPS= :: comma-separated regular expressions; a rule whose
@@ -103,8 +105,11 @@ Tree-shaking (html mode): 89 classes kept
   public/olive.min.css: 7153 bytes
 #+end_src
 
-Pruning reads the files ~scanned-file-types~ names (default =.html= and =.htm=)
-and skips =.git=.  An unknown mode is refused with status 1 and the modes it
+Pruning reads the file suffixes the modes bring with them (=.html= and =.htm=
+for =html=, =.jsx=, =.tsx=, =.js= and =.ts= for =jsx=, =.astro= for =astro=,
+and so on) and skips =.git=.  Set
+~scanned-file-types~ from Scheme when a build directory mixes languages or uses
+other suffixes.  An unknown mode is refused with status 1 and the modes it
 knows are printed.  The library parameters behind the options, and how the
 pruner treats media queries, the dark-mode scope and selectors that name more
 than one class, are in [[file:tree-shaking.org][Tree shaking]].

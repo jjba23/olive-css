@@ -95,9 +95,11 @@
                  "                       stylesheet to prune\n"
                  "                       (default: resources/css/olive.min.css)\n"
                  "  -o, --output FILE    output name inside DIR (default: olive.min.css)\n"
-                 "  -m, --mode MODE      what to scan for: html (class attributes),\n"
-                 "                       sxml (class attributes and (@ (class ...))),\n"
-                 "                       manifest (scan nothing, keep --keep)\n"
+                 "  -m, --mode MODE      what to scan for: html, sxml, jsx, js,\n"
+                 "                       vue, angular, svelte, astro, hiccup, elm,\n"
+                 "                       templates, or manifest (scan nothing, keep the\n"
+                 "                       --keep classes); a comma-separated list scans\n"
+                 "                       several at once\n"
                  "  -k, --keep CLASSES   comma-separated classes to keep as written\n"
                  "      --keep-pattern RE\n"
                  "                       comma-separated regular expressions; any class\n"
@@ -215,10 +217,16 @@ works like `olive-css generate --build full'."
                       names))
           0))))))
 
+(define (mode-label mode)
+  "The modes of a run as the comma-separated names the option takes."
+  (string-join (map symbol->string (if (list? mode) mode
+                                       (list mode)))
+               ","))
+
 (define (report-tree-shake result)
   "Print what pruning did."
   (format #t "Tree-shaking (~a mode): ~a classes kept~%"
-          (assoc-ref result 'mode)
+          (mode-label (assoc-ref result 'mode))
           (assoc-ref result 'used-classes))
   (format #t "  ~a: ~a bytes~%"
           (assoc-ref result 'stylesheet)
@@ -226,9 +234,6 @@ works like `olive-css generate --build full'."
   (format #t "  ~a: ~a bytes~%"
           (assoc-ref result 'destination)
           (assoc-ref result 'output-bytes)))
-
-(define scan-modes
-  '(html sxml manifest))
 
 (define (comma-list value)
   "The non-empty comma-separated words in VALUE, or the empty list."
@@ -238,15 +243,24 @@ works like `olive-css generate --build full'."
               (string-split value #\,))
       '()))
 
+(define (requested-modes value)
+  "The modes a comma-separated option VALUE names, defaulting to html."
+  (let ((words (comma-list value)))
+    (map string->symbol (if (null? words) '("html") words))))
+
 (define (tree-shake-command options)
   "Prune the stylesheet to the classes under a built site."
-  (let ((mode (option-ref options 'mode "html")))
-    (if (not (memq (string->symbol mode) scan-modes))
+  (let* ((modes (requested-modes (option-ref options 'mode #f)))
+         (unknown (filter (lambda (mode)
+                            (not (memq mode (scan-mode-names))))
+                          modes)))
+    (if (not (null? unknown))
         (begin
-          (say-error "unknown scan mode: ~a" mode)
-          (say-error "the modes are: ~a" (string-join (map symbol->string
-                                                          scan-modes)
-                                                      ", "))
+          (say-error "unknown scan mode: ~a"
+                     (string-join (map symbol->string unknown) ", "))
+          (say-error "the modes are: ~a"
+                     (string-join (map symbol->string (scan-mode-names))
+                                  ", "))
           1)
         (parameterize ((artifact-path (or (option-ref options 'directory #f)
                                           (artifact-path)))
@@ -256,7 +270,9 @@ works like `olive-css generate --build full'."
                                                  (base-stylesheet-path)))
                        (output-css-target (or (option-ref options 'output #f)
                                               (output-css-target)))
-                       (scan-mode (string->symbol mode))
+                       (scan-mode (if (null? (cdr modes))
+                                      (car modes)
+                                      modes))
                        (preserved-classes (comma-list (option-ref options
                                                                   'keep
                                                                   #f)))

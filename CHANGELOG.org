@@ -11,9 +11,43 @@ feature reference.
 
 * Unreleased
 
-Work that lands after =v2.0.10= is recorded here until it is tagged.
+Work that lands after =v2.0.15= is recorded here until it is tagged.
 
-Nothing yet.
+** Added
+
+- *Stacked variants.*  ~stacked-variants~ takes one entry per combination,
+  written the way the markup writes the class: =(("md" "group-hover")
+  ("dark" "hover"))= adds =md:group-hover:bg-x-500= and =dark:hover:bg-x-500=.
+  Every vocabulary a variant already has is a name a stack accepts - a
+  responsive breakpoint, a container query, an at-rule, a selector shape, a
+  state pseudo and the dark scope - with the at-rules kept outside the selector
+  whatever order the stack is written in, and the families chosen by
+  ~stacked-variant-targets~.  ~stacked-variant-classes~ generates the layer;
+  the shipped stylesheets carry no stack, because each one is a whole family
+  copy.
+- *Nine more scanning languages for the tree-shaker.*  =jsx= reads a
+  =className={...}= expression, a template literal and the strings of a
+  =clsx=-style helper call; =js= reads =classList=, a =className= assignment
+  and =setAttribute("class", ...)=; =vue= reads a bound =:class= object, array
+  or string; =angular= adds =[class.name]=, =[class]= and =[ngClass]=;
+  =svelte= reads the =class:name= directives; =astro= reads a =class:list=;
+  =hiccup= reads ={:class "..."}=, ={:class [:a :b]}= and =[:div.a.b]=; =elm=
+  reads =Html.Attributes.class= and a =classList= of tuples; and =templates=
+  reads the literal classes of a PHP, ERB, Jinja, Twig, Handlebars or Liquid
+  template.  =sxml= now covers Artanis and any SXML template without a manual
+  suffix list, and =html= skips a bound attribute instead of reading the first
+  fragment of its expression as a class name.
+- *A scan takes several modes at once.*  =scan-mode= accepts a list -
+  =(html jsx)= - which is what a project with templates and a script island
+  needs, and =--mode= on the command line takes a comma-separated list.
+- *Each mode brings its file suffixes.*  ~scanned-file-types~ defaults to ~#f~,
+  meaning the suffixes of the modes in use (".html" and ".htm" for =html=,
+  ".jsx", ".tsx", ".js" and ".ts" for =jsx=, and so on); binding the parameter
+  still decides, which is what a build directory that mixes languages or uses
+  unusual suffixes needs.
+- *A scanned word has to look like a class name.*  A word carrying anything a
+  generated class cannot contain - ={=, quotes, brackets - is dropped, so
+  template syntax no longer reaches the used-class count.
 
 * v2.0.15 (2026-12-02)
 
