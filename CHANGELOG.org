@@ -13,7 +13,23 @@ feature reference.
 
 Work that lands after =v2.1.0= is recorded here until it is tagged.
 
-Nothing yet.
+** Added
+
+- *The =guile= scanning mode.*  The applications built on Olive CSS write their
+  classes as a quoted list handed to a helper, =(class ,(mk-class '(p-2
+  bg-stone-900/75)))=, which no HTML scan can see.  The mode reads every quoted
+  list - or quoted symbol - inside a call to a helper named in the new
+  ~class-call-names~ (default ~("mk-class")~), follows the call into its own
+  =cond= and =append= branches, and reads the SXML attributes the =sxml= mode
+  reads.  Scanning the source tree of each application this repository ships a
+  stylesheet for and pruning that stylesheet takes wikimusic from 3.80 MB to
+  16.1 KB, lucidplan to 14.5 KB and torikomi to 7.5 KB; the table is in
+  [[file:docs/tree-shaking.org][Tree shaking]].
+- *The pruned stylesheet can be written outside the scanned directory.*
+  ~output-css-target~ (and =--output=) takes a path that carries a directory -
+  =pub/css/app.min.css=, =/tmp/app.css= - as well as a bare name inside
+  ~artifact-path~, which is what a build that scans its views and writes into
+  =pub/css/= needs.
 
 * v2.1.0 - 2026-12-03
 

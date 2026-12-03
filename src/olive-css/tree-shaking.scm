@@ -34,6 +34,7 @@
   #:use-module (olive-css license)
   #:export (base-stylesheet-path artifact-path
                                  output-css-target
+                                 output-path
                                  scanned-file-types
                                  skipped-directories
                                  scan-mode
@@ -57,6 +58,8 @@
                                  hiccup-classes
                                  elm-classes
                                  templates-classes
+                                 guile-classes
+                                 class-call-names
                                  mode-extractors
                                  scan-used-classes
                                  parse-css-blocks
@@ -79,8 +82,10 @@
 (define artifact-path
   (make-parameter "public"))
 
-;; The path for the optimized, tree-shaken CSS output.  This target resolves
-;; relative to ARTIFACT-PATH.
+;; The path for the optimized, tree-shaken CSS output.  A bare name lands inside
+;; ARTIFACT-PATH; a path with a directory in it is taken as written, which is
+;; what a build that scans its sources and writes into the site's directory
+;; needs.
 ;;
 ;; Example:
 ;;   ARTIFACT-PATH: "public"
@@ -88,6 +93,13 @@
 ;;   Final Destination: "public/olive.min.css"
 (define output-css-target
   (make-parameter "olive.min.css"))
+
+(define (output-path directory target)
+  "The file a prune writes: a bare name lands inside DIRECTORY, and a path with
+a directory in it - relative or absolute - is taken as written."
+  (if (string-index target #\/)
+      target
+      (in-vicinity directory target)))
 
 ;; The file name suffixes considered when scanning for used classes, or #f for
 ;; the ones the modes in `scan-mode' bring with them.  A JSX project names its
@@ -107,6 +119,8 @@
 ;;   html      `class="..."' and `className="..."'
 ;;   sxml      the same plus SXML `(@ (class "..."))', which is how Artanis,
 ;;             Guile's own templates and any SXML generator write them
+;;   guile     the same plus the quoted class lists a view hands to a helper
+;;             (`class-call-names', `mk-class' by default)
 ;;   jsx       `class' and `className' bound to an expression or a template
 ;;             literal, plus the strings of a `clsx'-style helper call
 ;;   js        `classList', a `className' assignment and `setAttribute("class")'
@@ -481,6 +495,83 @@ name PHP, ERB, Jinja, Twig, Handlebars or Liquid computes needs
 `preserved-classes' or a pattern."
   (html-classes text))
 
+;; A Guile view writes its classes as a quoted list handed to a helper -
+;; `(class ,(mk-class '(p-2 bg-stone-900/75)))' - so the strings an HTML scan
+;; looks for are not there.  The helper keeps its classes in the argument, which
+;; is what the reader below walks: the argument of a class call, and every
+;; quoted list or symbol inside it.
+
+(define class-call-names
+  (make-parameter '("mk-class")))
+
+(define (balanced-end text start)
+  "The index just past the paren that closes the one at START, or the end of
+TEXT."
+  ;; shortcut: a paren inside a string literal of the call unbalances this, so a
+  ;; helper that formats such a string is read short; such a call is rare and
+  ;; its classes then come from `preserved-classes' or a pattern.
+  (let loop
+    ((i (+ start 1))
+     (depth 1))
+    (cond
+      ((>= i
+           (string-length text))
+       i)
+      ((char=? (string-ref text i) #\() (loop (+ i 1) (+ depth 1)))
+      ((char=? (string-ref text i) #\))
+       (if (= depth 1) (+ i 1)
+           (loop (+ i 1) (- depth 1))))
+      (else (loop (+ i 1) depth)))))
+
+(define (call-spans text name)
+  "The text of every call to NAME in TEXT, from its opening paren to the one
+that closes it.  A longer name that only starts with NAME is not a call."
+  (let ((opener (make-regexp (string-append "\\(" (regexp-quote name))
+                             regexp/extended)))
+    (let loop
+      ((start 0)
+       (acc '()))
+      (let ((matched (regexp-exec opener text start)))
+        (cond
+          ((not matched)
+           (reverse acc))
+          ((let ((after (match:end matched)))
+             (and (< after
+                     (string-length text))
+                  (let ((next (string-ref text after)))
+                    (or (char-whitespace? next) (char=? next #\))
+                        (char=? next #\')))))
+           (let ((end (balanced-end text (match:start matched))))
+             (loop end
+                   (cons (substring text (match:start matched) end) acc))))
+          (else (loop (match:end matched) acc)))))))
+
+;; `'(...)': a class list, and `'name': a single class.
+(define quoted-list-regexp
+  (make-regexp "'\\(([^)]*)\\)" regexp/extended))
+
+(define quoted-symbol-regexp
+  (make-regexp "'([[:alnum:]_:/@%.-]+)" regexp/extended))
+
+(define (guile-classes text)
+  "The class names a Guile view references: the SXML class attributes, and the
+quoted class lists passed to the helpers in `class-call-names'."
+  (append (sxml-classes text)
+          (append-map (lambda (span)
+                        (append (append-map (lambda (matched)
+                                              (class-names-in-text
+                                               (match:substring matched 1)))
+                                            (regexp-matches quoted-list-regexp
+                                                            span))
+                                (append-map (lambda (matched)
+                                              (class-names-in-text
+                                               (match:substring matched 1)))
+                                            (regexp-matches
+                                             quoted-symbol-regexp span))))
+                      (append-map (lambda (name)
+                                    (call-spans text name))
+                                  (class-call-names)))))
+
 ;;; ---------------------------------------------------------------------------
 ;;; Modes
 ;;; ---------------------------------------------------------------------------
@@ -491,6 +582,7 @@ name PHP, ERB, Jinja, Twig, Handlebars or Liquid computes needs
 (define scan-modes
   `((html (".html" ".htm") ,html-classes)
     (sxml (".html" ".htm" ".scm" ".sxml") ,sxml-classes)
+    (guile (".scm" ".sld" ".sls" ".sxml" ".html") ,guile-classes)
     (jsx (".jsx" ".tsx" ".js" ".ts") ,jsx-classes)
     (js (".js" ".mjs" ".cjs" ".ts") ,js-classes)
     (vue (".vue" ".html") ,vue-classes)
@@ -841,7 +933,7 @@ after pruning."
                                                   (scan-used-classes
                                                    directory))))
          (output (tree-shake-css css used-classes))
-         (destination (in-vicinity directory target)))
+         (destination (output-path directory target)))
     (call-with-output-file destination
       (lambda (out-port)
         (display output out-port)))

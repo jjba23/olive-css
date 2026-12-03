@@ -14,6 +14,7 @@
 - [[#why][Why prune]]
 - [[#how-it-works][How it works]]
 - [[#modes][Scanning modes]]
+- [[#real-apps][A real application]]
 - [[#dynamic][Applications with dynamic class names]]
 - [[#cli][From the command line]]
 - [[#parameters][From Scheme]]
@@ -82,6 +83,7 @@ file suffixes its sources carry:
 |------------+------------------------------------------------------------------------+------------------------------------------|
 | =html=     | =class="..."= and =className="..."=                                    | =.html=, =.htm=                          |
 | =sxml=     | the same, plus SXML =(@ (class "..."))=                                | + =.scm=, =.sxml=                        |
+| =guile=    | the same, plus the quoted class lists a view hands to =mk-class=       | =.scm=, =.sld=, =.sls=, =.sxml=, =.html= |
 | =jsx=      | the same, plus =className={...}=, template literals and =clsx()= calls  | =.jsx=, =.tsx=, =.js=, =.ts=             |
 | =js=       | =classList=, a =className= assignment and =setAttribute("class")=       | =.js=, =.mjs=, =.cjs=, =.ts=             |
 | =vue=      | the same, plus =:class= / =v-bind:class= objects, arrays and strings    | =.vue=, =.html=                          |
@@ -120,7 +122,7 @@ stands.
 olive-css tree-shake --directory _site --output app.min.css
 #+end_src
 
-** Artanis and other SXML templates
+** Artanis and Guile applications
 
 Artanis renders SXML, so the class is a list: =(div (@ (class "p-4 md:p-8")))=.
 The =sxml= mode reads that form as well as the HTML one, and its suffixes
@@ -136,6 +138,38 @@ A Guile view that computes its class -
 =(class ,(string-append "text-" colour))=- cannot be scanned; name what it can
 render in ~preserved-classes~ or keep the family with a pattern, as *Applications
 with dynamic class names* describes.
+
+*** A view that hands its classes to a helper
+
+The applications built on this framework write classes as a quoted list handed
+to a helper, so the class attribute holds no string an HTML scan could read:
+
+#+begin_src scheme
+(div (@ (class ,(mk-class '(p-2 bg-stone-900/75 flex)))) "...")
+#+end_src
+
+The =guile= mode reads exactly that: every quoted list - or quoted symbol -
+inside a call to a helper named in ~class-call-names~ (default
+~("mk-class")~), plus everything the =sxml= mode reads.  It follows the call
+into its own branches, so a list chosen by a =cond= inside the helper is found
+too.  Pointing it at the sources is enough; no rendering is needed to prune:
+
+#+begin_src scheme
+(parameterize ((artifact-path "app")          ; the views and the models
+               (scan-mode 'guile)
+               (base-stylesheet-path "pub/css/wikimusic.olive.min.css")
+               ;; Written outside the scanned tree: the site's own directory.
+               (output-css-target "pub/css/wikimusic.min.css"))
+  (tree-shake))
+#+end_src
+
+A helper with another name is one binding away, and several names are a list:
+
+#+begin_src scheme
+(parameterize ((class-call-names '("mk-class" "mk-classes"))
+               (scan-mode 'guile))
+  (tree-shake))
+#+end_src
 
 ** JSX and TSX
 
@@ -237,6 +271,34 @@ a class.  A name the template computes needs ~preserved-classes~ or a pattern.
 <div class="p-4 {{ $active ? 'm-2' : '' }}">...</div>
 #+end_src
 
+* A real application
+:PROPERTIES:
+:CUSTOM_ID: real-apps
+:END:
+
+The applications built on this framework ship the stylesheet this repository
+generates for them (~resources/css/NAME.olive.min.css~).  Scanning each
+application's source tree with the =guile= mode - the whole checkout, tests and
+documentation included, so these are upper bounds - and pruning that stylesheet
+gives:
+
+| Application           | Classes | Stylesheet | Pruned  |
+|-----------------------+---------+------------+---------|
+| =wikimusic=           | 503     | 3.80 MB    | 16.1 KB |
+| =lucidplan=           | 358     | 3.80 MB    | 14.5 KB |
+| =byggsteg=            | 254     | 3.87 MB    | 12.8 KB |
+| =carvoeiro-water-fun= | 239     | 4.49 MB    | 6.7 KB  |
+| =iter-vitae=          | 201     | 3.80 MB    | 6.6 KB  |
+| =torikomi=            | 144     | 3.97 MB    | 7.5 KB  |
+
+Nothing is rendered and no browser runs: the classes are read out of the views,
+which is why the scan is cheap enough to run in a build.  The recipe is the one
+in *Artanis and Guile applications*: point =artifact-path= at the sources, name
+the mode, and let the prune write the stylesheet the page links to.
+
+The count is a count of names, not of rules, and the prune keeps every rule a
+name reaches - a shade, its opacity modifiers, its state and its variants.
+
 * Applications with dynamic class names
 :PROPERTIES:
 :CUSTOM_ID: dynamic
@@ -316,9 +378,9 @@ result without parsing console output.  The lower-level entry points are
 exported as well: ~scan-used-classes~, ~tree-shake-css~, ~parse-css-blocks~,
 ~serialize-css-blocks~, ~escape-class-name~, ~unescape-class-name~,
 ~class-tokens~, and one reader per language: ~html-classes~, ~sxml-classes~,
-~jsx-classes~, ~js-classes~, ~vue-classes~, ~angular-classes~,
-~svelte-classes~, ~astro-classes~, ~hiccup-classes~, ~elm-classes~ and
-~templates-classes~.
+~guile-classes~, ~jsx-classes~, ~js-classes~, ~vue-classes~,
+~angular-classes~, ~svelte-classes~, ~astro-classes~, ~hiccup-classes~,
+~elm-classes~ and ~templates-classes~.
 ~scan-mode-names~ and ~scan-suffixes~ report the vocabulary and the files a
 mode set reads.  ~tree-shake-css~ takes ~#:patterns~ for a one-off prune with
 patterns; ~tree-shake~ also takes ~#:stylesheet~, ~#:directory~ and
@@ -333,10 +395,11 @@ patterns; ~tree-shake~ also takes ~#:stylesheet~, ~#:directory~ and
 |------------------------+---------------------------------+--------------------------------------------------------|
 | ~artifact-path~        | ~"public"~                      | directory of built files to scan (searched recursively) |
 | ~base-stylesheet-path~ | ~"resources/css/olive.min.css"~ | compiled stylesheet to prune                           |
-| ~output-css-target~    | ~"olive.min.css"~               | output file name, resolved inside ~artifact-path~       |
+| ~output-css-target~    | ~"olive.min.css"~               | output file: a name inside ~artifact-path~, or a path that carries a directory |
 | ~scanned-file-types~   | ~#f~, i.e. the modes' suffixes  | file suffixes considered when scanning                 |
 | ~skipped-directories~  | ~(".git")~                      | directories never descended into                       |
-| ~scan-mode~            | ~'html~                         | =html=, =sxml=, =jsx=, =js=, =vue=, =angular=, =svelte=, =astro=, =hiccup=, =elm=, =templates=, =manifest=, or a list of them |
+| ~class-call-names~     | ~'("mk-class")~                 | helpers whose quoted lists are class lists |
+| ~scan-mode~            | ~'html~                         | =html=, =sxml=, =guile=, =jsx=, =js=, =vue=, =angular=, =svelte=, =astro=, =hiccup=, =elm=, =templates=, =manifest=, or a list of them |
 | ~preserved-classes~    | ~'()~                           | classes kept as written, found or not                  |
 | ~preserved-patterns~   | ~'()~                           | regular expressions; a matching class name is kept     |
 
@@ -348,13 +411,13 @@ patterns; ~tree-shake~ also takes ~#:stylesheet~, ~#:directory~ and
 A [[https://codeberg.org/jjba23/veritas][Veritas]] suite for the pruner lives at
 ~test/veritas/unit/tree-shaking.scm~ and runs with ~maak test~.  It covers
 class-name escaping (including the =@= of a container variant), HTML scanning
-and its options, every language reader, lists of modes and the suffixes they
-bring, de-duplication, the pruning rules, selectors that name more than one
-class, minification, the ~license-header~ parameter, a parameterized end-to-end
-prune, and a no-leakage invariant: the stylesheet pruned for
-~public/sample.html~ references exactly the classes that fixture uses, none
-leaked and none missing.  The suite builds its fixtures under =/tmp=
-and removes them when it finishes.
+and its options, every language reader, the mode lists and the suffixes they
+bring, the class helper the =guile= mode follows, de-duplication, the pruning
+rules, selectors that name more than one class, minification, the
+~license-header~ parameter, a parameterized end-to-end prune, and a no-leakage
+invariant: the stylesheet pruned for ~public/sample.html~ references exactly
+the classes that fixture uses, none leaked and none missing.  The suite builds
+its fixtures under =/tmp= and removes them when it finishes.
 
 * Related
 :PROPERTIES:

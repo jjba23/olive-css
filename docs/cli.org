@@ -83,10 +83,13 @@ olive-css tree-shake [--directory DIR] [--stylesheet FILE] [--output FILE]
   Default =public=.
 - =--stylesheet FILE= (=-s=) :: the compiled stylesheet to prune.  Default
   =resources/css/olive.min.css=.
-- =--output FILE= (=-o=) :: the output name, resolved inside =--directory=.
-  Default =olive.min.css=.
+- =--output FILE= (=-o=) :: the output file: a name resolved inside
+  =--directory=, or a path that carries a directory (=pub/css/app.min.css=,
+  =/tmp/app.css=) when the pruned stylesheet belongs elsewhere - a build that
+  scans its views and writes into =pub/css/=, say.  Default =olive.min.css=.
 - =--mode MODES= (=-m=) :: what each file is read for: =html= (the default),
-  =sxml= for Artanis and other SXML templates, =jsx=, =js=, =vue=, =angular=,
+  =sxml= for Artanis and other SXML templates, =guile= for a Guile view that
+  hands its classes to =mk-class=, =jsx=, =js=, =vue=, =angular=,
   =svelte=, =astro=, =hiccup= for Clojure data, =elm=, =templates= for the
   server-side template engines, or =manifest= to read no file at all.  A
   comma-separated list (=html,jsx=) reads every language named.

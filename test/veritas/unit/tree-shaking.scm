@@ -236,11 +236,16 @@ the rules nested in media queries and the dark-mode scope are visited too."
     (write-text-file! (string-append scan-site "/views/view.clj")
                       (string-append "[:div.flex {:class [:bg-sienna-500]}]"
                                      "\n"))
-    ;; A script that toggles classes, and an Angular template with a binding.
-    (write-text-file! (string-append scan-site "/app.js")
-                      (string-append "el.classList.add(\"bg-naples-yellow-500\");\n"))
-      (write-text-file! (string-append scan-site "/views/binding.html")
-                        "<div [class.bg-bistre-500]=\"ok\"></div>\n"))
+      ;; A script that toggles classes, and an Angular template with a binding.
+  (write-text-file! (string-append scan-site "/app.js")
+                    (string-append "el.classList.add(\"bg-naples-yellow-500\");\n"))
+  (write-text-file! (string-append scan-site "/views/binding.html")
+                    "<div [class.bg-bistre-500]=\"ok\"></div>\n")
+  ;; A Guile view that builds its class with a helper, as the applications of
+  ;; this framework do: `(class ,(mk-class '(p-2 ...)))'.
+  (write-text-file! (string-append scan-site "/views/helper.scm")
+                    (string-append "(div (@ (class ,(mk-class"
+                                   " '(bg-umber-500 flex)))))\n")))
 
 (define (classes-used-under path)
   "The classes a scan of PATH finds with the default options."
@@ -316,6 +321,11 @@ the rules nested in media queries and the dark-mode scope are visited too."
                  (scan-mode 'angular))
     (scan-used-classes scan-site)))
 
+(define scan-used-guile-mode
+  (parameterize ((artifact-path scan-site)
+                 (scan-mode 'guile))
+    (scan-used-classes scan-site)))
+
 (define scan-used-manifest
   (parameterize ((artifact-path scan-site)
                  (scan-mode 'manifest)
@@ -350,6 +360,18 @@ the rules nested in media queries and the dark-mode scope are visited too."
 (define e2e-destination
   (assoc-ref e2e-result
              'destination))
+
+;; A build scans its sources and writes the stylesheet into the site directory,
+;; so the target may sit outside the scanned one.  An absolute target is taken
+;; as it is.
+(define e2e-outside-target
+  (string-append e2e-root "/outside.min.css"))
+
+(define e2e-outside-result
+  (parameterize ((artifact-path e2e-site)
+                 (base-stylesheet-path e2e-stylesheet)
+                 (output-css-target e2e-outside-target))
+    (tree-shake)))
 
 ;; The manifest mode of the same site: no file is read, the classes are the
 ;; ones the build declares.
@@ -566,6 +588,26 @@ the rules nested in media queries and the dark-mode scope are visited too."
                (assert-false (mentions? (read-text-file e2e-destination)
                                         ".never-used{")
                              #:name "the unused rule was dropped"))
+         (test "an absolute target is written where it says"
+               (assert-equal #:expect e2e-outside-target
+                             #:got (assoc-ref e2e-outside-result
+                                              'destination)
+                             #:name "the destination is the path itself")
+               (assert-true (file-exists? e2e-outside-target)
+                            #:name "the file exists outside the scanned tree")
+               (assert-true (mentions? (read-text-file e2e-outside-target)
+                                       ".bg-jeans-blue-500{")
+                            #:name "it is a pruned stylesheet"))
+         (test "a target is a name or a path"
+               (assert-equal #:expect "site/app.min.css"
+                             #:got (output-path "site" "app.min.css")
+                             #:name "a bare name lands inside the scanned tree")
+               (assert-equal #:expect "pub/css/app.min.css"
+                             #:got (output-path "site" "pub/css/app.min.css")
+                             #:name "a path with a directory is taken as written")
+               (assert-equal #:expect "/tmp/app.css"
+                             #:got (output-path "site" "/tmp/app.css")
+                             #:name "an absolute path is taken as written"))
          (test "reports what it did"
                (assert-equal #:expect 2
                              #:got (assoc-ref e2e-result
@@ -678,8 +720,48 @@ the rules nested in media queries and the dark-mode scope are visited too."
 not depend on the order the extractor walks it."
   (delete-duplicates (sort (extractor text) string<?)))
 
+(define helper-view
+  ;; A view as the applications write it: the class is a quoted list handed to
+  ;; a helper, inside an SXML attribute.
+  "(div (@ (class ,(mk-class '(bg-stone-900/75 flex)))))")
+
+(define helper-cond-view
+  "(mk-class (cond [(equal? size \"small\") '(grid md:grid-cols-6)]))")
+
 (define language-suite
   (suite "scanning languages"
+         (test "a Guile view's class helper is read"
+               (assert-equal #:expect (list (escape-class-name
+                                             "bg-stone-900/75")
+                                            "flex")
+                             #:got (scanned guile-classes helper-view)
+                             #:name "a quoted list handed to the helper")
+               (assert-equal #:expect (list "grid"
+                                            (escape-class-name "md:grid-cols-6"))
+                             #:got (scanned guile-classes helper-cond-view)
+                             #:name "a list inside the helper's own cond")
+               (assert-equal #:expect '("flex")
+                             #:got (scanned guile-classes
+                                            "(mk-class (list 'flex))")
+                             #:name "a quoted symbol rather than a list")
+               (assert-equal #:expect '("p-4")
+                             #:got
+                             (parameterize ((class-call-names '("classes")))
+                               (scanned guile-classes
+                                        (string-append "(classes '(p-4))"
+                                                       " (mk-class '(m-2))")))
+                             #:name "the helper's name is a parameter")
+               (assert-equal #:expect '()
+                             #:got (scanned guile-classes
+                                            "(mk-classy '(p-4))")
+                             #:name "a longer name is not the helper"))
+         (test "the guile mode reads the views of an application"
+               (assert-true (contains? scan-used-guile-mode "bg-umber-500")
+                            #:name "the class inside mk-class is found")
+               (assert-true (contains? scan-used-guile-mode "flex")
+                            #:name "every class of the list is found")
+               (assert-false (contains? scan-used "bg-umber-500")
+                             #:name "an SXML-only scan misses it"))
          (test "a script that manipulates classes is read"
                (assert-equal #:expect '("bg-x-500" "p-4")
                              #:got
