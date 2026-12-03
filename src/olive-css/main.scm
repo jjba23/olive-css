@@ -71,7 +71,10 @@
                                data-variants
                                container-breakpoints
                                container-variants
-                               variant-classes)
+                               variant-classes
+                               stacked-variants
+                               stacked-variant-targets
+                               stacked-variant-classes)
   #:re-export (license-header background-classes gradient-classes
                            gradient-color-classes color-scheme
                            forced-color-adjust mask-classes))
@@ -132,6 +135,16 @@
                     (md ,(md-breakpoint))
                     (lg ,(lg-breakpoint))
                     (xl ,(xl-breakpoint)))))
+
+;; The width each responsive prefix measures, in rem because that is what the
+;; media query writes.  The responsive layer and the stacked variants read the
+;; same table, so a breakpoint means one width in the whole generator.
+(define breakpoint-widths
+  '(("sm" . "40rem")
+    ("md" . "48rem")
+    ("lg" . "64rem")
+    ("xl" . "80rem")
+    ("2xl" . "96rem")))
 
 (define palettes
   (make-parameter (list (cons 'apple-green
@@ -831,6 +844,96 @@ next to `@@sm:flex', so bind `at-rule-variant-targets' to
   (append (selector-variant-classes)
           (at-rule-variant-classes)))
 
+;; ============ Stacked variants ============================================
+;;
+;; A stack applies several variants to one class.  It is written the way the
+;; markup writes it, outermost first: `("md" "group-hover")' is the class
+;; `md:group-hover:', a `.group:hover' ancestor and a media query around the
+;; rule.  The at-rule parts end up outside the selector whatever order they are
+;; written in, because CSS leaves no choice; the selector parts compose from the
+;; right, each wrapping the shape inside it.
+
+(define (stacked-at-rule name)
+  "The at-rule prelude of stack name NAME, or #f when NAME is not one.
+
+The three vocabularies a build already knows are the ones a stack accepts: a
+responsive prefix (from `breakpoint-widths'), a container query (from
+`container-variants') and an at-rule entry (from `at-rule-variants')."
+  (cond
+    ((assoc-ref breakpoint-widths name)
+     (format #f "@media (width >= ~a)"
+             (assoc-ref breakpoint-widths name)))
+    ((and (string-prefix? "@" name)
+          (member (string-drop name 1) (container-variants)))
+     (let ((width (assoc-ref (container-breakpoints) (string-drop name 1))))
+       (and width (format #f "@container (width >= ~a)" width))))
+    ((assoc-ref (at-rule-variants) name))
+    (else #f)))
+
+(define (stacked-variant-shaper name)
+  "The selector shape of stack name NAME, or #f when NAME is an at-rule or
+unknown.  Every shape here takes a class selector and returns the selector to
+write, so shapes compose by being applied one after another."
+  (cond
+    ((equal? name "dark")
+     (lambda (cls)
+       (format #f "~a ~a" dark-selector-prefix cls)))
+    ((state-pseudo name)
+     (lambda (cls)
+       (string-append cls (state-pseudo name))))
+    (else (selector-variant-shaper name))))
+
+;; The stacks a build generates, each a list of variant names in the order the
+;; markup writes them: '(("md" "group-hover") ("dark" "hover")).  Empty by
+;; default, because a stack multiplies a whole family, so a build names the ones
+;; its markup actually uses.
+(define stacked-variants
+  (make-parameter '()))
+
+;; Families the stacks apply to; #f uses the selector-variant tier, which is the
+;; one `md:group-hover:bg-x-500' is written from.
+(define stacked-variant-targets
+  (make-parameter #f))
+
+(define (stacked-variant-block names targets)
+  "Every rule of TARGETS under every variant of NAMES."
+  (let* ((at-rules (filter-map stacked-at-rule names))
+         (shapes (reverse (filter-map stacked-variant-shaper names)))
+         (class-name (string-join names "\\:"))
+         (rules (map (lambda (rule)
+                       (css-rule (fold (lambda (shaper selector)
+                                         (shaper selector))
+                                       (variant-selector class-name
+                                                         (rule-selector rule))
+                                       shapes)
+                                (rule-declarations rule)))
+                     (flatten-list targets))))
+    (fold at-rule-block rules at-rules)))
+
+(define (stacked-known? names)
+  "True when every name in NAMES is a variant this build knows."
+  (every (lambda (name)
+           (or (stacked-at-rule name)
+               (stacked-variant-shaper name)))
+         names))
+
+(define (stacked-variant-classes)
+  "One block per stack in `stacked-variants'.
+
+A stack naming a variant this build does not know is skipped with a warning, so
+a typo costs one stack rather than the whole stylesheet."
+  (if (null? (stacked-variants)) '()
+      (let ((targets (or (stacked-variant-targets)
+                         (default-selector-variant-targets))))
+        (append-map (lambda (names)
+                      (if (stacked-known? names)
+                          (stacked-variant-block names targets)
+                          (begin (format (current-error-port)
+                                         "warning: unknown stacked variant: ~a~%"
+                                         names)
+                                 '())))
+                    (stacked-variants)))))
+
 (define (lean-responsive-classes)
   "The lean default responsive set.
 
@@ -858,30 +961,21 @@ parity (this is what the complete build does)."
 (define responsive-classes
   (make-parameter #f))
 
+(define (responsive-block names)
+  "One media query per breakpoint in NAMES, around the responsive classes."
+  (append-map (lambda (name)
+                (media-query (format #f "width >= ~a"
+                                     (assoc-ref breakpoint-widths name))
+                             (map (lambda (r)
+                                    (add-media-query-prefix name r))
+                                  (get-responsive-classes))))
+              names))
+
 (define (reduced-responsive)
-  (append (media-query "width >= 40rem"
-                       (map (lambda (r)
-                              (add-media-query-prefix 'sm r))
-                            (get-responsive-classes)))
-          (media-query "width >= 48rem"
-                       (map (lambda (r)
-                              (add-media-query-prefix 'md r))
-                            (get-responsive-classes)))
-          (media-query "width >= 64rem"
-                       (map (lambda (r)
-                              (add-media-query-prefix 'lg r))
-                            (get-responsive-classes)))
-          (media-query "width >= 80rem"
-                       (map (lambda (r)
-                              (add-media-query-prefix 'xl r))
-                            (get-responsive-classes)))))
+  (responsive-block '("sm" "md" "lg" "xl")))
 
 (define (all-responsive)
-  (append (reduced-responsive)
-          (media-query "width >= 96rem"
-                       (map (lambda (r)
-                              (add-media-query-prefix "2xl" r))
-                            (get-responsive-classes)))))
+  (responsive-block '("sm" "md" "lg" "xl" "2xl")))
 
 (define responsive
   (make-parameter all-responsive))
@@ -906,6 +1000,7 @@ parity (this is what the complete build does)."
           '("")
           (css-comment "Load Olive CSS selector and at-rule variants (group-hover:, peer-checked:, has-, aria-, data-, rtl:, print:, @sm:, ...)")
           (variant-classes)
+          (stacked-variant-classes)
           '("")
           (css-comment "Load Olive CSS colors")
           (colors (palettes))

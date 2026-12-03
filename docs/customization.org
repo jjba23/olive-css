@@ -69,6 +69,8 @@ a stylesheet the project ships.
 | ~at-rule-variant-targets~    | ~#f~, meaning layout, box, type, transforms, effects | families the at-rule variants cover |
 | ~container-breakpoints~      | =sm= 24rem ... =7xl= 80rem                     | container query scale                          |
 | ~container-variants~         | ~'("sm" "md" "lg" "xl")~                       | container query variants to generate           |
+| ~stacked-variants~           | ~'()~                                          | combinations to generate, e.g. ~'(("md" "group-hover"))~ |
+| ~stacked-variant-targets~    | ~#f~, meaning the selector-variant tier        | families the stacks cover                      |
 | ~aria-variants~, ~data-variants~ | the ARIA and =data-= vocabulary this build generates | class suffix and the attribute selector |
 | ~gradient-alphas~            | the shared opacity vocabulary                  | opacity modifiers a gradient stop accepts      |
 | ~list-images~, ~content-strings~ | ~'()~                                      | marker images and generated strings a build adds |
@@ -206,6 +208,35 @@ Responsive variants come from ~responsive-classes~:
 
 The opacity cross-product (=bg-x-500/50=) is generated once, not per
 breakpoint.
+
+** Stacked variants
+
+One variant at a time is what the layers above produce.  A combination is a
+*stack*: ~stacked-variants~ takes one entry per combination, written the way the
+markup writes the class, and ~stacked-variant-targets~ decides which families it
+covers (the selector-variant tier by default).
+
+#+begin_src scheme
+(parameterize ((stacked-variants '(("md" "group-hover")
+                                   ("dark" "hover")
+                                   ("print" "hover")))
+               (stacked-variant-targets
+                (append (default-selector-variant-targets)
+                        (spacing-classes))))
+  (olive-css-gen))
+#+end_src
+
+=md:group-hover:= is a media query around a =.group:hover= selector and
+=print:hover:= a =@media print= block around the =:hover= rule.  A breakpoint,
+an at-rule, a container query, the dark scope and any shape or state variant are
+all names a stack accepts, so =@sm:peer-checked:= and =dark:group-focus:= work
+the same way.  The names come from the tables the single-variant layers already
+read (the breakpoint table, ~container-variants~, ~at-rule-variants~,
+~selector-variants~ and the state list), so a variant enabled there is enabled in
+stacks too.
+
+Every stack entry is a whole family copy, so the shipped stylesheets carry no
+stack at all: a project lists the combinations its markup uses.
 
 * Your own utilities
 :PROPERTIES:

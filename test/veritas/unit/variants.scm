@@ -21,7 +21,8 @@
   #:use-module (veritas veritas)
   #:use-module (olive-css main)
   #:use-module ((olive-css dsl) #:select (css-rule css-declaration format-css
-                                                  flatten-list))
+                                                  flatten-list
+                                                  dark-selector-prefix))
   #:use-module (olive-css decl layout)
   #:export (spec))
 
@@ -45,7 +46,8 @@
 (define (variant-css thunk)
   "Render the lines THUNK returns with every variant family on TINY-RULES."
   (parameterize ((selector-variant-targets tiny-rules)
-                 (at-rule-variant-targets tiny-rules))
+                 (at-rule-variant-targets tiny-rules)
+                 (stacked-variant-targets tiny-rules))
     (css-of (thunk))))
 
 (define defaults-css
@@ -170,5 +172,100 @@
                                   #:got "container-type:inline-size"
                                   #:name "the inline-size declaration")))))
 
+(define (stacked-css stacks)
+  "The stylesheet STACKS renders over TINY-RULES."
+  (parameterize ((stacked-variants stacks))
+    (variant-css stacked-variant-classes)))
+
+(define stacked-suite
+  (suite "stacked variants"
+         (test "a breakpoint stacks outside a selector variant"
+               (let ((css (stacked-css '(("md" "group-hover")))))
+                 (assert-contains #:expect css
+                                  #:got
+                                  "@media (width >= 48rem) {"
+                                  #:name "the breakpoint's media query")
+                 (assert-contains #:expect css
+                                  #:got
+                                  (string-append ".group:hover .md"
+                                                 (escaped ":")
+                                                 "group-hover" (escaped ":x"))
+                                  #:name "the shaped selector, named after both")
+                 (assert-contains #:expect css #:got "color:red"
+                                  #:name "the declarations survive")))
+         (test "a state variant stacks onto the element"
+               (let ((css (stacked-css '(("md" "hover")))))
+                 (assert-contains #:expect css
+                                  #:got
+                                  (string-append ".md" (escaped ":")
+                                                 "hover" (escaped ":x")
+                                                 ":hover")
+                                  #:name "the pseudo stays on the element")
+                 (assert-contains #:expect css
+                                  #:got "@media (width >= 48rem) {"
+                                  #:name "still inside the media query")))
+         (test "the at-rule stays outermost whatever the order"
+               (let ((css (stacked-css '(("group-hover" "md")))))
+                 (assert-contains #:expect css
+                                  #:got
+                                  "@media (width >= 48rem) {"
+                                  #:name "the media query is not nested in a rule")
+                 (assert-contains #:expect css
+                                  #:got
+                                  (string-append ".group:hover .group-hover"
+                                                 (escaped ":")
+                                                 "md" (escaped ":x"))
+                                  #:name "the class keeps the written order")))
+         (test "the dark scope stacks with a selector variant"
+               (let ((css (stacked-css '(("dark" "group-hover")))))
+                 (assert-contains #:expect css
+                                  #:got
+                                  (string-append dark-selector-prefix
+                                                 " .group:hover .dark"
+                                                 (escaped ":")
+                                                 "group-hover" (escaped ":x"))
+                                  #:name "the scope prefixes the shaped selector")))
+         (test "print and the container scales stack too"
+               (assert-contains #:expect
+                                (stacked-css '(("print" "hover")))
+                                #:got
+                                (string-append ".print" (escaped ":")
+                                               "hover" (escaped ":x") ":hover")
+                                #:name "the print variant")
+               (assert-contains #:expect
+                                (stacked-css '(("@sm" "hover")))
+                                #:got
+                                "@container (width >= 24rem) {"
+                                #:name "the container query")
+               (assert-contains #:expect
+                                (stacked-css '(("@sm" "hover")))
+                                #:got
+                                (string-append "." (escaped "@sm")
+                                               (escaped ":")
+                                               "hover" (escaped ":x") ":hover")
+                                #:name "the escaped container class"))
+         (test "three names compose right to left"
+               (assert-contains #:expect
+                                (stacked-css '(("md" "group-hover" "focus")))
+                                #:got
+                                (string-append ".group:hover .md" (escaped ":")
+                                               "group-hover" (escaped ":")
+                                               "focus" (escaped ":x") ":focus")
+                                #:name "each shape wraps the one inside it"))
+         (test "an unknown name skips its stack instead of crashing"
+               (let ((css (stacked-css '(("md" "nonsense")
+                                         ("md" "hover")))))
+                 (assert-contains #:expect css
+                                  #:got
+                                  (string-append ".md" (escaped ":")
+                                                 "hover" (escaped ":x") ":hover")
+                                  #:name "the known stack is still written")
+                 (assert-false (if (string-contains css "nonsense") #t #f)
+                               #:name "the unknown one writes nothing")))
+         (test "no stack is generated by default"
+               (assert-true (null? (stacked-variant-classes))
+                            #:name "the stack list starts empty"))))
+
 (define (spec)
-  (veritas-run selector-suite at-rule-suite container-utility-suite))
+  (veritas-run selector-suite at-rule-suite stacked-suite
+                container-utility-suite))
