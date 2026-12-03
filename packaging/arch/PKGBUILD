@@ -27,7 +27,7 @@ checkdepends=(
 
 source=("$pkgname-$pkgver.tar.gz::$url/archive/v$pkgver.tar.gz")
 # `maak release' fills this in from the archive the new tag serves.
-sha256sums=('fbb08fb3af8eeac4f82ea5df4c66af2513b3cefd1937d9bb55d9b636d9871b91')
+sha256sums=('f8f89b133e94f26d54ae0b5a5474fe34b4d147f2b59a4c5ce812950246647b50')
 
 # Guile looks for byte-compiled modules under the site-ccache directory,
 # which differs between distributions, so ask Guile's pkg-config file
