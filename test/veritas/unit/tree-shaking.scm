@@ -245,7 +245,15 @@ the rules nested in media queries and the dark-mode scope are visited too."
   ;; this framework do: `(class ,(mk-class '(p-2 ...)))'.
   (write-text-file! (string-append scan-site "/views/helper.scm")
                     (string-append "(div (@ (class ,(mk-class"
-                                   " '(bg-umber-500 flex)))))\n")))
+                                   " '(bg-umber-500 flex)))))\n"))
+  ;; A Phoenix template, whose class is a bound expression like every other
+  ;; server-rendered framework writes it.
+  (write-text-file! (string-append scan-site "/views/card.heex")
+                    "<div class={\"bg-onyx-900 flex\"}>card</div>\n")
+  ;; A file no mode knows, carrying a marker the build reads with its own
+  ;; extractor.
+  (write-text-file! (string-append scan-site "/handmade.txt")
+                    "data-classes: bg-buff-500 p-6\n"))
 
 (define (classes-used-under path)
   "The classes a scan of PATH finds with the default options."
@@ -324,6 +332,38 @@ the rules nested in media queries and the dark-mode scope are visited too."
 (define scan-used-guile-mode
   (parameterize ((artifact-path scan-site)
                  (scan-mode 'guile))
+    (scan-used-classes scan-site)))
+
+;; The same reader under its generic name, which is what a Racket or Chicken
+;; application would ask for.
+(define scan-used-scheme-mode
+  (parameterize ((artifact-path scan-site)
+                 (scan-mode 'scheme))
+    (scan-used-classes scan-site)))
+
+(define scan-used-server-template-mode
+  (parameterize ((artifact-path scan-site)
+                 (scan-mode 'server-templates))
+    (scan-used-classes scan-site)))
+
+(define scan-used-template-alias
+  (parameterize ((artifact-path scan-site)
+                 (scan-mode 'templates))
+    (scan-used-classes scan-site)))
+
+;; A reader a build writes itself, for a shape no mode knows.
+(define (marker-classes text)
+  "The classes TEXT names after the `data-classes:' marker."
+  (let ((at (string-contains text "data-classes:")))
+    (if at
+        (map escape-class-name
+             (string-tokenize (substring text (+ at 13))))
+        '())))
+
+(define scan-used-own-reader
+  (parameterize ((artifact-path scan-site)
+                 (scanned-file-types '(".txt"))
+                 (scan-extractors (list marker-classes)))
     (scan-used-classes scan-site)))
 
 (define scan-used-manifest
@@ -762,6 +802,47 @@ not depend on the order the extractor walks it."
                             #:name "every class of the list is found")
                (assert-false (contains? scan-used "bg-umber-500")
                              #:name "an SXML-only scan misses it"))
+         (test "a bound class is read however the framework spells it"
+               (assert-equal #:expect '("active")
+                             #:got (scanned bound-classes
+                                            "<div [class.active]=\"ok\">")
+                             #:name "Angular's per-class binding")
+               (assert-equal #:expect '("p-4")
+                             #:got (scanned bound-classes
+                                            "<div class:p-4={on}>")
+                             #:name "Svelte's directive")
+               (assert-equal #:expect '("flex" "p-4")
+                             #:got (scanned bound-classes
+                                            "<div class:p-4={on} class=\"flex\">")
+                             #:name "a directive beside a literal attribute")
+               (assert-equal #:expect '("bg-onyx-900" "flex")
+                             #:got (scanned bound-classes
+                                            "<div class={\"bg-onyx-900 flex\"}>")
+                             #:name "a bound attribute in a server template")
+               (assert-equal #:expect '("p-4")
+                             #:got (scanned bound-classes
+                                            "<div class:list={[\"p-4\"]}>")
+                             #:name "Astro's class:list, without a stray `list'"))
+         (test "the scheme mode reads a view's helper and its SXML"
+               (assert-true (contains? scan-used-scheme-mode "bg-umber-500")
+                            #:name "the class inside mk-class is found")
+               (assert-true (contains? scan-used-scheme-mode "p-4")
+                            #:name "the SXML attribute is read too")
+               (assert-equal #:expect scan-used-guile-mode
+                             #:got scan-used-scheme-mode
+                             #:name "guile is the same reader by its old name"))
+         (test "a server template's bound class is read"
+               (assert-true (contains? scan-used-server-template-mode
+                                       "bg-onyx-900")
+                            #:name "the .heex binding")
+               (assert-equal #:expect scan-used-server-template-mode
+                             #:got scan-used-template-alias
+                             #:name "templates is the same reader by its old name"))
+         (test "a build adds a reader of its own"
+               (assert-true (contains? scan-used-own-reader "bg-buff-500")
+                            #:name "the marker the build reads")
+               (assert-false (contains? scan-used-own-reader "bg-onyx-900")
+                             #:name "the mode's own files are not read"))
          (test "a script that manipulates classes is read"
                (assert-equal #:expect '("bg-x-500" "p-4")
                              #:got
@@ -821,12 +902,12 @@ not depend on the order the extractor walks it."
                                                      " True ), ( \"m-2\", x ) ]"))
                              #:name "a classList of tuples"))
          (test "a template engine contributes its literal classes"
-               (assert-equal #:expect '("p-4")
+               (assert-equal #:expect '("m-2" "p-4")
                              #:got
                              (scanned templates-classes
                                       (string-append "<div class=\"p-4"
                                                      " {{ $active ? 'm-2' : '' }}\">"))
-                             #:name "the literal class, not the plumbing"))
+                             #:name "the literal class and the one in the expression"))
          (test "JSX reads an attribute, an expression and a helper call"
                (assert-equal #:expect '("bg-x-500" "bg-y-500")
                              #:got (scanned jsx-classes
@@ -911,7 +992,7 @@ not depend on the order the extractor walks it."
                                         "text-iris-500")
                             #:name "a language left out of the list")
                (assert-equal #:expect (list ".html" ".htm" ".jsx" ".tsx" ".js"
-                                            ".ts")
+                                            ".ts" ".mdx")
                              #:got (parameterize ((scanned-file-types #f)
                                                   (scan-mode '(html jsx)))
                                      (scan-suffixes))

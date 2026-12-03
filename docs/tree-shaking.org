@@ -76,28 +76,42 @@ of the rule - so a page that uses =group= somewhere does not drag every
 :CUSTOM_ID: modes
 :END:
 
-~scan-mode~ names the languages a scan understands, and each mode brings the
-file suffixes its sources carry:
+A mode names a kind of file and brings the suffixes it usually carries.  What a
+mode *reads* is one of a handful of shapes, and the modes that share a shape
+share one reader:
 
-| Mode       | Reads                                                                  | Suffixes                                 |
-|------------+------------------------------------------------------------------------+------------------------------------------|
-| =html=     | =class="..."= and =className="..."=                                    | =.html=, =.htm=                          |
-| =sxml=     | the same, plus SXML =(@ (class "..."))=                                | + =.scm=, =.sxml=                        |
-| =guile=    | the same, plus the quoted class lists a view hands to =mk-class=       | =.scm=, =.sld=, =.sls=, =.sxml=, =.html= |
-| =jsx=      | the same, plus =className={...}=, template literals and =clsx()= calls  | =.jsx=, =.tsx=, =.js=, =.ts=             |
-| =js=       | =classList=, a =className= assignment and =setAttribute("class")=       | =.js=, =.mjs=, =.cjs=, =.ts=             |
-| =vue=      | the same, plus =:class= / =v-bind:class= objects, arrays and strings    | =.vue=, =.html=                          |
-| =angular=  | the same, plus =[class.name]=, =[class]= and =[ngClass]= bindings      | =.html=, =.ts=                           |
-| =svelte=   | the same, plus =class:name= directives                                 | =.svelte=, =.html=                       |
-| =astro=    | the same, plus a =class:list= expression                               | =.astro=, =.html=                        |
-| =hiccup=   | ={:class "..."}=, ={:class [:a :b]}= and =[:div.a.b]=                  | =.clj=, =.cljs=, =.cljc=, =.edn=, =.scm= |
-| =elm=      | =Html.Attributes.class "..."= and a =classList= of tuples              | =.elm=                                   |
-| =templates= | the literal classes of a server-side template                         | =.php=, =.erb=, =.jinja=, =.twig=, =.hbs=, ... |
-| =manifest= | no file at all: ~preserved-classes~ is the whole input                  | -                                        |
+| Shape                        | What it is                                                     |
+|------------------------------+----------------------------------------------------------------|
+| an attribute                 | =class="a b"=, =className="a b"=                               |
+| an SXML attribute            | =(@ (class "a b"))=, as Artanis and Guile write it              |
+| a bound class                | the expression of =:class=, =v-bind:class=, =[class]=, =[ngClass]=, =class:list=, =className={...}=, and the name of =[class.name]= and =class:name= |
+| a script                     | =classList=, =className = ...=, =setAttribute("class", ...)=, =clsx()= and its kin |
+| a quoted class list          | =(class ,(mk-class '(a b)))=, i.e. a helper's argument          |
+| hiccup data                  | ={:class "a b"}=, ={:class [:a :b]}=, =[:div.a.b]=            |
+| an Elm call                  | =Html.Attributes.class "a b"=, =classList [ ( "a", x ) ]=       |
+
+The modes, and what each one reads on top of an ordinary attribute:
+
+| Mode                                   | Also reads                       | Suffixes                                 |
+|----------------------------------------+----------------------------------+------------------------------------------|
+| =html=                                 | -                                | =.html=, =.htm=                          |
+| =sxml=                                 | an SXML attribute                | + =.scm=, =.sxml=                        |
+| =scheme= (also =guile=)                | a quoted class list              | =.scm=, =.sld=, =.sls=, =.sxml=, =.html= |
+| =jsx=, =js=                            | a bound class, a script          | =.jsx=, =.tsx=, =.js=, =.ts=, =.mdx=     |
+| =vue=, =angular=, =svelte=, =astro=    | a bound class                    | =.vue=, =.html=, =.ts=, =.svelte=, =.astro= |
+| =server-templates= (also =templates=)  | a bound class                    | =.php=, =.erb=, =.jinja=, =.twig=, =.hbs=, =.heex=, ... |
+| =hiccup=                               | hiccup data                      | =.clj=, =.cljs=, =.cljc=, =.edn=, =.scm= |
+| =elm=                                  | an Elm call                      | =.elm=                                   |
+| =manifest=                             | nothing: ~preserved-classes~ is the whole input | -                          |
 
 The default is =html=.  ~scanned-file-types~ overrides the suffixes when a build
 directory mixes languages or uses unusual ones; while it is ~#f~ (the default)
 the modes decide.
+
+A mode says which shape to read, not which product to read it in: =vue=,
+=angular=, =svelte= and =astro= all read a bound class, because that is the
+shape their bindings have.  =scheme= and =server-templates= are named for the
+shape too; =guile= and =templates= are the names they had before and still work.
 
 ~scan-mode~ also takes a *list*, which is what a project with templates and a
 script island needs:
@@ -108,9 +122,37 @@ script island needs:
   (tree-shake))
 #+end_src
 
-Each language reader is a regular expression over a file's text, not a parser,
-and it errs towards keeping: a name kept by mistake costs a few bytes, a name
-missed breaks the page.
+Each reader is a regular expression over a file's text, not a parser, and it
+errs towards keeping: a name kept by mistake costs a few bytes, a name missed
+breaks the page.
+
+** A shape no mode knows
+
+A build with a markup of its own does not need a new mode: ~scan-extractors~
+takes procedures from a file's text to escaped class names, applied to every
+file the scan reads.  ~scanned-file-types~ says which files those are.
+
+#+begin_src scheme
+(use-modules (olive-css tree-shaking))
+
+(define (marked-classes text)
+  "The classes TEXT names after a `data-classes:' marker."
+  (let ((at (string-contains text "data-classes:")))
+    (if at
+        (map escape-class-name
+             (string-tokenize (substring text (+ at 13))))
+        '())))
+
+(parameterize ((artifact-path "src")
+               (scanned-file-types '(".tpl" ".conf"))
+               (scan-extractors (list marked-classes)))
+  (tree-shake))
+#+end_src
+
+The extractors are added to the mode's own readers, so a build can keep
+=scan-mode 'html= and add the one shape it needs.  ~escape-class-name~ is
+exported for exactly this: a class name comes back the way CSS spells it
+(=hover:bg-x= becomes =hover\:bg-x=).
 
 ** Plain HTML
 
@@ -148,7 +190,7 @@ to a helper, so the class attribute holds no string an HTML scan could read:
 (div (@ (class ,(mk-class '(p-2 bg-stone-900/75 flex)))) "...")
 #+end_src
 
-The =guile= mode reads exactly that: every quoted list - or quoted symbol -
+The =scheme= mode reads exactly that: every quoted list - or quoted symbol -
 inside a call to a helper named in ~class-call-names~ (default
 ~("mk-class")~), plus everything the =sxml= mode reads.  It follows the call
 into its own branches, so a list chosen by a =cond= inside the helper is found
@@ -156,7 +198,7 @@ too.  Pointing it at the sources is enough; no rendering is needed to prune:
 
 #+begin_src scheme
 (parameterize ((artifact-path "app")          ; the views and the models
-               (scan-mode 'guile)
+               (scan-mode 'scheme)
                (base-stylesheet-path "pub/css/wikimusic.olive.min.css")
                ;; Written outside the scanned tree: the site's own directory.
                (output-css-target "pub/css/wikimusic.min.css"))
@@ -167,7 +209,7 @@ A helper with another name is one binding away, and several names are a list:
 
 #+begin_src scheme
 (parameterize ((class-call-names '("mk-class" "mk-classes"))
-               (scan-mode 'guile))
+               (scan-mode 'scheme))
   (tree-shake))
 #+end_src
 
@@ -262,13 +304,16 @@ div [ class "flex", classList [ ( "m-2", ready ), ( "m-4", later ) ] ] []
 
 ** Server-side templates
 
-The =templates= mode reads the markup of a PHP, ERB, Jinja, Twig, Handlebars or
-Liquid template: the literal classes are the ones a scan can see, and the
-plumbing (={{ ... }}=, =<?= ... ?>=, ={% ... %}=) is dropped rather than kept as
-a class.  A name the template computes needs ~preserved-classes~ or a pattern.
+The =server-templates= mode reads the markup of a PHP, ERB, Jinja, Twig,
+Handlebars, Liquid, Blade or HEEx template.  It is the bound-class reader, so a
+template that binds its class - HEEx's =class={@classes}=, Blade's
+=class="{{ $x }}"= - contributes what the binding names, and a literal attribute
+contributes its classes.  The plumbing itself is dropped rather than kept as a
+class, and a name the template computes needs ~preserved-classes~ or a pattern.
 
 #+begin_src html
 <div class="p-4 {{ $active ? 'm-2' : '' }}">...</div>
+<div class={"bg-onyx-900 flex"}>...</div>
 #+end_src
 
 * A real application
@@ -278,7 +323,7 @@ a class.  A name the template computes needs ~preserved-classes~ or a pattern.
 
 The applications built on this framework ship the stylesheet this repository
 generates for them (~resources/css/NAME.olive.min.css~).  Scanning each
-application's source tree with the =guile= mode - the whole checkout, tests and
+application's source tree with the =scheme= mode - the whole checkout, tests and
 documentation included, so these are upper bounds - and pruning that stylesheet
 gives:
 
@@ -378,9 +423,10 @@ result without parsing console output.  The lower-level entry points are
 exported as well: ~scan-used-classes~, ~tree-shake-css~, ~parse-css-blocks~,
 ~serialize-css-blocks~, ~escape-class-name~, ~unescape-class-name~,
 ~class-tokens~, and one reader per language: ~html-classes~, ~sxml-classes~,
-~guile-classes~, ~jsx-classes~, ~js-classes~, ~vue-classes~,
-~angular-classes~, ~svelte-classes~, ~astro-classes~, ~hiccup-classes~,
-~elm-classes~ and ~templates-classes~.
+~bound-classes~, ~script-classes~, ~scheme-classes~, ~server-template-classes~,
+~jsx-classes~, ~js-classes~, ~hiccup-classes~, ~elm-classes~ and the language
+aliases ~vue-classes~, ~angular-classes~, ~svelte-classes~, ~astro-classes~,
+~guile-classes~ and ~templates-classes~.
 ~scan-mode-names~ and ~scan-suffixes~ report the vocabulary and the files a
 mode set reads.  ~tree-shake-css~ takes ~#:patterns~ for a one-off prune with
 patterns; ~tree-shake~ also takes ~#:stylesheet~, ~#:directory~ and
@@ -399,7 +445,8 @@ patterns; ~tree-shake~ also takes ~#:stylesheet~, ~#:directory~ and
 | ~scanned-file-types~   | ~#f~, i.e. the modes' suffixes  | file suffixes considered when scanning                 |
 | ~skipped-directories~  | ~(".git")~                      | directories never descended into                       |
 | ~class-call-names~     | ~'("mk-class")~                 | helpers whose quoted lists are class lists |
-| ~scan-mode~            | ~'html~                         | =html=, =sxml=, =guile=, =jsx=, =js=, =vue=, =angular=, =svelte=, =astro=, =hiccup=, =elm=, =templates=, =manifest=, or a list of them |
+| ~scan-mode~            | ~'html~                         | =html=, =sxml=, =scheme= (=guile=), =jsx=, =js=, =vue=, =angular=, =svelte=, =astro=, =server-templates= (=templates=), =hiccup=, =elm=, =manifest=, or a list of them |
+| ~scan-extractors~      | ~'()~                           | procedures a build adds, each from a file's text to class names |
 | ~preserved-classes~    | ~'()~                           | classes kept as written, found or not                  |
 | ~preserved-patterns~   | ~'()~                           | regular expressions; a matching class name is kept     |
 
@@ -412,7 +459,8 @@ A [[https://codeberg.org/jjba23/veritas][Veritas]] suite for the pruner lives at
 ~test/veritas/unit/tree-shaking.scm~ and runs with ~maak test~.  It covers
 class-name escaping (including the =@= of a container variant), HTML scanning
 and its options, every language reader, the mode lists and the suffixes they
-bring, the class helper the =guile= mode follows, de-duplication, the pruning
+bring, the bound shapes and the class helper the modes follow, a build's own
+reader, de-duplication, the pruning
 rules, selectors that name more than one class, minification, the
 ~license-header~ parameter, a parameterized end-to-end prune, and a no-leakage
 invariant: the stylesheet pruned for ~public/sample.html~ references exactly

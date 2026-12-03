@@ -1136,11 +1136,14 @@ Guile parameters, so a build declares its layout instead of editing code:
 - ~skipped-directories~ :: directories that are never descended into (default
   ~(".git")~).
 - ~scan-mode~ :: what each file is read for: ~'html~ (class attributes),
-  ~'sxml~ (SXML, as Artanis and Guile write it), ~'guile~ (the same plus the
+  ~'sxml~ (SXML, as Artanis and Guile write it), ~'scheme~ (the same plus the
   quoted class lists a view hands to =mk-class=), ~'jsx~, ~'js~, ~'vue~,
-  ~'angular~, ~'svelte~, ~'astro~, ~'hiccup~, ~'elm~, ~'templates~ (the
-  server-side template engines), ~'manifest~ (reads nothing, keeps
-  ~preserved-classes~), or a list of them such as ~'(html jsx)~.
+  ~'angular~, ~'svelte~, ~'astro~, ~'server-templates~ (the server-side
+  template engines), ~'hiccup~, ~'elm~, ~'manifest~ (reads nothing, keeps
+  ~preserved-classes~), or a list of them such as ~'(html jsx)~.  ~'guile~ and
+  ~'templates~ are the names =scheme= and =server-templates= had before.
+- ~scan-extractors~ :: procedures a build adds, each from a file's text to
+  escaped class names, for a shape no mode reads.
 - ~preserved-classes~ :: classes kept as written, whether a scan finds them or
   not.
 - ~preserved-patterns~ :: regular expressions; a rule whose class name matches
@@ -1168,9 +1171,11 @@ minified result, returning an association list with the paths and byte counts:
 The lower-level entry points are exported too: ~scan-used-classes~,
 ~tree-shake-css~, ~parse-css-blocks~, ~serialize-css-blocks~,
 ~escape-class-name~, ~unescape-class-name~ and one reader per language:
-~html-classes~, ~sxml-classes~, ~guile-classes~, ~jsx-classes~,
-~js-classes~, ~vue-classes~, ~angular-classes~, ~svelte-classes~,
-~astro-classes~, ~hiccup-classes~, ~elm-classes~ and ~templates-classes~.
+~html-classes~, ~sxml-classes~, ~bound-classes~, ~script-classes~,
+~scheme-classes~, ~server-template-classes~, ~jsx-classes~, ~js-classes~,
+~hiccup-classes~, ~elm-classes~ and the language aliases ~vue-classes~,
+~angular-classes~, ~svelte-classes~, ~astro-classes~, ~guile-classes~ and
+~templates-classes~.
 
 Because the pruner parses the stylesheet into nested blocks rather than matching
 lines, it also prunes inside media queries, container queries and the dark-mode

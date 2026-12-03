@@ -13,7 +13,20 @@ feature reference.
 
 Work that lands after =v2.2.0= is recorded here until it is tagged.
 
-Nothing yet.
+** Added
+
+- *Modes are named for the shape they read.*  =guile= is now =scheme= and
+  =templates= is now =server-templates=, because neither names a product the
+  reader knows anything about; both old names still work.  What a mode reads is
+  one of a handful of shapes, and the frameworks that spell a bound class
+  differently - =:class=, =v-bind:class=, =[class]=, =[ngClass]=,
+  =class:list=, =className={...}=, =[class.name]=, =class:name= - now share one
+  reader instead of four near-copies.  =vue=, =angular=, =svelte=, =astro= and
+  =server-templates= each gained the shapes the others already had, =jsx= and
+  =js= read what a script assigns, and =jsx= and =astro= read =.mdx=.
+- *A build adds its own reader.*  ~scan-extractors~ takes procedures from a
+  file's text to escaped class names and applies them beside the mode's own, so
+  a markup no mode knows needs no new mode.
 
 * v2.2.0 - 2026-12-03
 
