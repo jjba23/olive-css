@@ -503,7 +503,7 @@ of a `classList'."
   "The class names a server-rendered template references.
 
 The markup is HTML with a binding syntax of its own, so what it binds
-(`class={@classes}', `class={\"a b\"}') and what it spells literally are both
+(`class={@@classes}', `class={\"a b\"}') and what it spells literally are both
 read.  A name the template computes - PHP, ERB, Jinja, Twig, Handlebars, Liquid,
 Blade, HEEx - needs `preserved-classes' or a pattern."
   (bound-classes text))

@@ -23,6 +23,13 @@ Work that lands after =v2.3.0= is recorded here until it is tagged.
   onto their own lines, the shapes now say what a box is - a step, a file, a
   site - and the drawing sits in one row so the pipeline is read left to right.
 
+** Fixed
+
+- *A literal =@= in a docstring no longer stops the API reference.*  Dokgen
+  reads each docstring as Texinfo, where =@= opens a command, so the
+  =class={@classes}= binding the =server-template-classes= docstring quotes is
+  written =@@classes= and =maak docs= builds again.
+
 * v2.3.0 - 2026-12-03
 
 ** Added
