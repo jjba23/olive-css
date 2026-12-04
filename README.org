@@ -208,3 +208,8 @@ ___  _ _             ___  ___ ___
 
    λ Utility-class CSS for the Free World
 #+end_src
+
+* What some say about Olive CSS
+
+- https://jointhefreeworld.org/blog/articles/development/olive-css-tailwinds-class-names-lisp-engine/
+- https://www.reddit.com/r/lisp/comments/1ycih16/olive_css_utility_class_vanilla_css_framework/
