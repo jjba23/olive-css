@@ -4,7 +4,7 @@
 #+options: toc:nil
 #+language: en
 
-[[./badges/scheme-guile.svg]] [[https://github.com/jjba23/olive-css/actions/workflows/ci.yml/badge.svg][CI]] [[./badges/gnu-guix.svg]] [[./badges/maak.svg]] [[./badges/license-mit.svg]]
+[[./badges/scheme-guile.svg]]   [[./badges/gnu-guix.svg]] [[./badges/maak.svg]] [[./badges/license-mit.svg]]
 
 #+attr_html: :width 160 :alt Olive CSS logo
 [[file:logo.svg]]
@@ -159,11 +159,11 @@ may call it olive, oliva or aceituna, it compiles either way. 🫒
 :CUSTOM_ID: projects-that-use-olive-css
 :END:
 
-- Hygguile :: https://codeberg.org/jjba23/hygguile
-- LucidPlan :: https://codeberg.org/jjba23/lucidplan
-- WikiMusic :: https://codeberg.org/jjba23/wikimusic
-- Iter Vitae :: https://codeberg.org/jjba23/iter-vitae
-- Byggsteg :: https://codeberg.org/jjba23/byggsteg
+- Hygguile :: https://github.com/jjba23/hygguile
+- LucidPlan :: https://github.com/jjba23/lucidplan
+- WikiMusic :: https://github.com/jjba23/wikimusic
+- Iter Vitae :: https://github.com/jjba23/iter-vitae
+- Byggsteg :: https://github.com/jjba23/byggsteg
 
 * Contributing
 :PROPERTIES:
