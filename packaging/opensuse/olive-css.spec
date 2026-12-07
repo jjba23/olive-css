@@ -20,7 +20,7 @@
 %global debug_package %{nil}
 
 Name:           olive-css
-Version:        2.3.1
+Version:        2.3.2
 Release:        0
 Summary:        Utility-class CSS framework written in Guile Scheme
 License:        MIT
@@ -82,6 +82,8 @@ VERITAS_TEST_TYPE=unit VERITAS_RUN_BENCHMARKS=false guile --fresh-auto-compile -
 %{_libdir}/guile/3.0/site-ccache/olive-css
 
 %changelog
+* Mon Dec 07 2026 Josep Bigorra <jjbigorra@gmail.com> - 2.3.2
+- Pin Guix master and the channel that carries jointhefreeworld 2.0.14, relock the flake inputs, refresh the README, and update the Arch checksum for v2.3.1.
 * Wed Dec 02 2026 Josep Bigorra <jjbigorra@gmail.com> - 2.0.15
 - The channel is pinned at jointhefreeworld 2.0.10, which carries guile-dokgen 0.23.8: a reference page asks for its manual's index once for the page rather than once per definition.
 * Wed Dec 02 2026 Josep Bigorra <jjbigorra@gmail.com> - 2.0.14

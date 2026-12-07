@@ -17,7 +17,7 @@
 
 stdenv.mkDerivation {
   pname = "guile-olive-css";
-  version = "2.3.1";
+  version = "2.3.2";
 
   src = ./.;
 
