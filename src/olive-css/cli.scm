@@ -1,7 +1,7 @@
 ;; olive-css
 ;;
 ;; SPDX-License-Identifier: MIT
-;; Copyright © Josep Bigorra <jjbigorra@gmail.com>
+;; Copyright ?? Josep Bigorra <jjbigorra@gmail.com>
 
 ;;; Commentary:
 ;;;
@@ -34,7 +34,7 @@
             olive-css-option-grammar))
 
 (define olive-css-version
-  "2.3.2")
+  "2.3.3")
 
 (define olive-css-option-grammar
   '((build (single-char #\b)
