@@ -34,7 +34,7 @@
             olive-css-option-grammar))
 
 (define olive-css-version
-  "2.3.3")
+  "2.3.4")
 
 (define olive-css-option-grammar
   '((build (single-char #\b)

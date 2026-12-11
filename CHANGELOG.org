@@ -15,6 +15,12 @@ Work that lands after =v2.3.1= is recorded here until it is tagged.
 
 Nothing yet.
 
+* v2.3.4 (2026-12-11)
+
+** Changed
+
+- Restore the accented letters, em dashes and emoji the previous release re-encoded as question marks; maak 1.6.11 reads and writes a file as UTF-8, so the next release keeps them.
+
 * v2.3.3 (2026-12-11)
 
 ** Changed
