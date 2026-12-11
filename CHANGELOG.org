@@ -1,4 +1,4 @@
-#+title: Olive CSS Changelog ????
+#+title: Olive CSS Changelog 🫒
 #+author: Josep Bigorra
 #+email: jjbigorra@gmail.com
 #+language: en

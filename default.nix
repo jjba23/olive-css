@@ -1,7 +1,7 @@
 # olive-css
 #
 # SPDX-License-Identifier: MIT
-# Copyright ?? Josep Bigorra <jjbigorra@gmail.com>
+# Copyright © Josep Bigorra <jjbigorra@gmail.com>
 
 # The package of this checkout as it stands.  It is the same derivation as the
 # `guile-olive-css' package in nixpkgs -- same phases, same layout under $out --
